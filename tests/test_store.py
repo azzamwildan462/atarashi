@@ -132,3 +132,15 @@ def test_stale_running_job_is_requeued(conn):
     next_job(conn)
     conn.execute("UPDATE jobs SET started_at = strftime('%Y-%m-%dT%H:%M:%SZ','now','-31 minutes')")
     assert next_job(conn)["id"] == a
+
+
+def test_arxiv_field_case_is_corrected(conn, category):
+    cid = save_category(conn, replace(category, arxiv_fields=("cs.ro", "MATH.oc", "quant-ph")))
+    assert get_category(conn, cid).arxiv_fields == ("cs.RO", "math.OC", "quant-ph")
+
+
+@pytest.mark.parametrize("field,hint", [("cs", "cs.RO"), ("robotics", ""), ("cs.ZZ", "")])
+def test_unknown_arxiv_field_rejected(conn, category, field, hint):
+    with pytest.raises(ValueError, match=field) as e:
+        save_category(conn, replace(category, arxiv_fields=(field,)))
+    assert e.value.field == "arxiv_fields" and hint in str(e.value)

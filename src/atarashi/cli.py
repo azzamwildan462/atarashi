@@ -14,6 +14,7 @@ def main() -> int:
     commands.add_parser("worker", help="ambil paper baru sekali, lalu keluar")
     commands.add_parser("web", help="jalankan web server")
     commands.add_parser("set-password", help="atur password web")
+    commands.add_parser("has-password", help="kode keluar 0 jika password sudah diatur")
     commands.add_parser("backup", help="salin database ke folder backup")
     args = parser.parse_args()
 
@@ -21,7 +22,7 @@ def main() -> int:
     config = Config.from_env()
     config.data_dir.mkdir(parents=True, exist_ok=True)
     return {"worker": _worker, "web": _web, "set-password": _set_password,
-            "backup": _backup}[args.command](config)
+            "has-password": _has_password, "backup": _backup}[args.command](config)
 
 
 def _worker(config: Config) -> int:
@@ -56,22 +57,40 @@ def _backup(config: Config) -> int:
 
 
 def _set_password(config: Config) -> int:
-    from .auth import set_password
+    from .auth import MIN_LENGTH, require_valid, set_password
 
-    password = getpass.getpass("Password baru: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
-    if sys.stdin.isatty() and getpass.getpass("Ulangi: ") != password:
-        print("Password tidak sama", file=sys.stderr)
-        return 1
+    interactive = sys.stdin.isatty()
+    for _ in range(3 if interactive else 1):
+        if interactive:
+            password = getpass.getpass(f"Password baru (minimal {MIN_LENGTH} karakter): ")
+        else:
+            password = sys.stdin.readline().rstrip("\n")
+        try:
+            require_valid(password)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            continue
+        if interactive and getpass.getpass("Ulangi: ") != password:
+            print("Password tidak sama", file=sys.stderr)
+            continue
+        conn = connect(config.db_path)
+        try:
+            set_password(conn, password)
+        finally:
+            conn.close()
+        print("Password tersimpan")
+        return 0
+    return 1
+
+
+def _has_password(config: Config) -> int:
+    from .auth import has_password
+
     conn = connect(config.db_path)
     try:
-        set_password(conn, password)
-    except ValueError as e:
-        print(e, file=sys.stderr)
-        return 1
+        return 0 if has_password(conn) else 1
     finally:
         conn.close()
-    print("Password tersimpan")
-    return 0
 
 
 if __name__ == "__main__":

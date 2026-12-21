@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from atarashi.auth import set_password
@@ -58,3 +60,11 @@ def test_login_without_password_configured(anon, conn):
     conn.execute("DELETE FROM settings")
     assert anon.post("/login", data={"password": ""}).status_code in (401, 422)
     assert anon.post("/login", data={"password": "apa-saja-deh"}).status_code == 401
+
+
+def test_parallel_guesses_cannot_pass_the_limit(anon):
+    with ThreadPoolExecutor(20) as pool:
+        codes = list(pool.map(
+            lambda _: anon.post("/login", data={"password": "salah-sekali"}).status_code, range(20)
+        ))
+    assert sorted(codes) == [401] * 10 + [429] * 10

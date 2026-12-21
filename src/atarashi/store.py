@@ -1,13 +1,14 @@
 import json
 import re
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+from . import taxonomy
 from .db import transaction
 from .models import Category, Keyword, MatchResult, Paper
 
 STALE_JOB = timedelta(minutes=30)
-_FIELD = re.compile(r"[a-z-]+(\.[A-Za-z-]+)?")
 _PAPER_COLUMNS = (
     "arxiv_id", "title", "abstract", "authors", "published", "updated", "categories", "url", "doi",
 )
@@ -73,12 +74,17 @@ def set_state(conn, paper_id: int, *, read: bool | None = None, saved: bool | No
     )
 
 
-def mark_all_read(conn, category_id: int | None = None) -> None:
+def mark_all_read(conn, category_id: int | None, state: str, q: str, up_to: int) -> None:
+    """Tandai dibaca semua paper pada daftar yang sama, sampai id `up_to`."""
+    where, args = _paper_filter(category_id, state, q, matched_only=True)
     conn.execute(
-        "UPDATE papers SET read = 1 WHERE read = 0 AND id IN"
-        " (SELECT paper_id FROM matches WHERE ?1 IS NULL OR category_id = ?1)",
-        (category_id,),
+        f"UPDATE papers SET read = 1 WHERE id IN (SELECT p.id FROM papers p WHERE {where} AND p.id <= ?)",
+        (*args, up_to),
     )
+
+
+def newest_paper_id(conn) -> int:
+    return conn.execute("SELECT COALESCE(max(id), 0) FROM papers").fetchone()[0]
 
 
 def get_paper(conn, paper_id: int) -> dict | None:
@@ -86,10 +92,7 @@ def get_paper(conn, paper_id: int) -> dict | None:
     return _paper_dicts(conn, rows)[0] if rows else None
 
 
-def list_papers(
-    conn, category_id: int | None = None, state: str = "all", q: str = "",
-    cursor: str | None = None, limit: int = 30, matched_only: bool = False,
-) -> tuple[list[dict], str | None]:
+def _paper_filter(category_id, state: str, q: str, matched_only: bool) -> tuple[str, list]:
     where, args = ["1"], []
     if category_id is not None:
         where.append("p.id IN (SELECT paper_id FROM matches WHERE category_id = ?)")
@@ -106,14 +109,22 @@ def list_papers(
     if words:
         where.append("p.id IN (SELECT rowid FROM papers_fts WHERE papers_fts MATCH ?)")
         args.append(" ".join(f'"{w}"' for w in words) + "*")
+    return " AND ".join(where), args
+
+
+def list_papers(
+    conn, category_id: int | None = None, state: str = "all", q: str = "",
+    cursor: str | None = None, limit: int = 30, matched_only: bool = False,
+) -> tuple[list[dict], str | None]:
+    where, args = _paper_filter(category_id, state, q, matched_only)
     if cursor is not None:
         published, sep, last_id = cursor.rpartition("|")
         if not sep or not last_id.isascii() or not last_id.isdigit():
             raise ValueError("cursor tidak valid")
-        where.append("(p.published, p.id) < (?, ?)")
+        where += " AND (p.published, p.id) < (?, ?)"
         args += [published, min(int(last_id), 2**63 - 1)]
     rows = conn.execute(
-        f"SELECT p.* FROM papers p WHERE {' AND '.join(where)}"
+        f"SELECT p.* FROM papers p WHERE {where}"
         " ORDER BY p.published DESC, p.id DESC LIMIT ?",
         (*args, limit + 1),
     ).fetchall()
@@ -174,14 +185,19 @@ def _validate(c: Category) -> None:
         if not has_word(text) or len(text) > 100:
             raise InvalidCategory("excluded", f"Kata pengecualian tidak valid: {text!r}")
     for field in c.arxiv_fields:
-        if not _FIELD.fullmatch(field):
-            raise InvalidCategory("arxiv_fields", f"Bidang arXiv tidak valid: {field!r}")
+        if taxonomy.canonical(field) is None:
+            message = f"Bidang arXiv tidak dikenal: {field!r}"
+            if options := taxonomy.within(field):
+                message += f". Pilih yang lengkap: {', '.join(options)}"
+            raise InvalidCategory("arxiv_fields", message)
     if not 0 <= c.threshold <= 100:
         raise InvalidCategory("threshold", "Ambang harus 0 sampai 100")
 
 
 def save_category(conn, c: Category) -> int:
     _validate(c)
+    # Pencocokan membedakan huruf besar, jadi "cs.ro" disimpan sebagai "cs.RO".
+    c = replace(c, arxiv_fields=tuple(dict.fromkeys(map(taxonomy.canonical, c.arxiv_fields))))
     values = (c.name.strip(), c.description, c.threshold, c.active)
     try:
         with transaction(conn):
@@ -283,6 +299,10 @@ def next_job(conn) -> dict | None:
         return dict(row[0]) if row else None
 
 
+def requeue_running(conn) -> None:
+    conn.execute("UPDATE jobs SET status = 'queued' WHERE status = 'running'")
+
+
 def finish_job(conn, id: int, error: str | None = None) -> None:
     conn.execute(
         "UPDATE jobs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
@@ -345,9 +365,11 @@ def status(conn) -> dict:
     """Keadaan sumber; `stale` berarti ada sumber tanpa sukses selama lebih dari 24 jam."""
     cutoff = iso(datetime.now(UTC) - timedelta(hours=24))
     sources = source_states(conn)
-    runs = list_runs(conn, limit=1)
+    last = conn.execute(
+        "SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1"
+    ).fetchone()
     return {
-        "last_run": runs[0] if runs else None,
+        "last_run": dict(last) if last else None,
         "sources": sources,
         "stale": any((s["last_success"] or s["failing_since"]) < cutoff for s in sources),
         "pending_jobs": conn.execute(

@@ -114,7 +114,7 @@ def _paper_list(request, conn, session, category, state, q, cursor):
     return render(
         request, "home.html", csrf=session.csrf, papers=papers, more=more, base=base,
         category=category, categories=store.list_categories(conn), total=total, unread=unread,
-        state=state, q=q, status=store.status(conn),
+        state=state, q=q, status=store.status(conn), up_to=store.newest_paper_id(conn),
     )
 
 
@@ -131,10 +131,15 @@ def paper_state(
 
 
 @router.post("/read-all")
-def read_all(conn: Conn, category_id: Annotated[str, Form()] = ""):
+def read_all(
+    conn: Conn, up_to: Annotated[int, Form(ge=0, le=2**63 - 1)],
+    category_id: Annotated[str, Form()] = "", state: Annotated[State, Form()] = "unread",
+    q: Annotated[str, Form(max_length=200)] = "",
+):
     category = _category(conn, int(category_id)) if re.fullmatch(r"\d{1,18}", category_id) else None
-    store.mark_all_read(conn, category.id if category else None)
-    return RedirectResponse(f"/c/{category.id}" if category else "/", 303)
+    store.mark_all_read(conn, category.id if category else None, state, q, up_to)
+    base = f"/c/{category.id}" if category else "/"
+    return RedirectResponse(f"{base}?{urlencode({'state': state, 'q': q})}", 303)
 
 
 @router.get("/progress")

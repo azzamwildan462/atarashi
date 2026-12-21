@@ -85,7 +85,7 @@ class ArxivClient:
 
     def fetch(self, query: str, since: datetime, until: datetime) -> Iterator[list[Paper]]:
         window = f"[{since:%Y%m%d%H%M} TO {until:%Y%m%d%H%M}]"
-        start = 0
+        start = expected = 0
         while True:
             total, papers = self._page({
                 "search_query": f"({query}) AND submittedDate:{window}",
@@ -94,7 +94,10 @@ class ArxivClient:
             })
             if papers:
                 yield papers
+            expected = max(expected, total)
             start += len(papers)
+            if not papers and start < expected:
+                raise SourceError(f"arXiv berhenti di {start} dari {expected} hasil")
             if start >= total:
                 return
 

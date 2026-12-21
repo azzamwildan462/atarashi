@@ -125,3 +125,10 @@ def test_gives_up_after_three_attempts(bad):
     with pytest.raises(SourceError):
         list(client.fetch("cat:cs.RO", SINCE, UNTIL))
     assert len(requests) == 3
+
+
+def test_total_dropping_to_zero_midway_is_an_error():
+    ids = [f"2612.{i:05d}" for i in range(100)]
+    client, _, _ = make_client([feed(250, ids), feed(0, [])])
+    with pytest.raises(SourceError):
+        list(client.fetch("cat:cs.RO", SINCE, UNTIL))

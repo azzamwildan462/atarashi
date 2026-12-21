@@ -25,6 +25,8 @@ def run_once(conn: sqlite3.Connection, client, now: datetime, lock_path: Path) -
         except BlockingIOError:
             log.info("worker lain sedang berjalan")
             return 0
+        # Lock sudah didapat, jadi job "running" pasti milik worker yang mati.
+        store.requeue_running(conn)
         return _Run(conn, client, now).execute()
 
 

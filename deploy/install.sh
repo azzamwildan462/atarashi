@@ -18,7 +18,7 @@ for unit in service timer path; do
 done
 systemctl daemon-reload
 
-if [[ ! -f data/atarashi.db ]]; then
+if ! docker compose run --rm -T web has-password </dev/null; then
   docker compose run --rm web set-password
 fi
 docker compose up -d web

@@ -7,7 +7,7 @@ import pytest
 from atarashi.arxiv import SourceError
 from atarashi.models import Keyword
 from atarashi.store import (
-    delete_category, enqueue, get_job, iso, list_papers, save_category, source_states, list_runs,
+    delete_category, enqueue, get_job, iso, list_papers, next_job, save_category, source_states, list_runs,
 )
 from atarashi.worker import run_once
 
@@ -169,3 +169,11 @@ def test_unexpected_error_is_recorded(conn, category, lock):
     with pytest.raises(RuntimeError):
         run_once(conn, client, NOW, lock)
     assert "kejutan" in list_runs(conn)[0]["error"]
+
+
+def test_job_of_killed_worker_is_resumed_at_once(conn, category, lock):
+    save_category(conn, category)
+    job = enqueue(conn, "run_now")
+    next_job(conn)  # worker mati di sini
+    run_once(conn, FakeArxiv(), NOW, lock)
+    assert get_job(conn, job)["status"] == "done"

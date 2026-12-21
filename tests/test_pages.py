@@ -5,8 +5,8 @@ import pytest
 
 from atarashi.models import MatchResult
 from atarashi.store import (
-    enqueue, get_category, list_categories, list_papers, mark_source_ok, save_category,
-    set_match, set_state, upsert_paper,
+    enqueue, finish_run, get_category, list_categories, list_papers, mark_source_ok, save_category,
+    set_match, set_state, start_run, upsert_paper,
 )
 from conftest import PASSWORD
 
@@ -121,7 +121,7 @@ def test_buttons_change_state(client, conn, add_paper):
 
 def test_mark_all_read(client, conn, add_paper):
     add_paper()
-    client.post("/read-all", data={"category_id": str(add_paper.category_id)})
+    client.post("/read-all", data={"category_id": str(add_paper.category_id), "up_to": "999"})
     assert list_papers(conn, state="unread")[0] == []
 
 
@@ -170,3 +170,31 @@ def test_no_external_assets(client, add_paper):
         assert "default-src 'self'" in r.headers["content-security-policy"]
     assert client.get("/static/style.css").status_code == 200
     assert client.get("/static/htmx.min.js").status_code == 200
+
+
+def hidden(html, action):
+    block = re.search(rf'<form[^>]*action="{action}".*?</form>', html, re.S).group(0)
+    return dict(re.findall(r'name="(\w+)" value="([^"]*)"', block))
+
+
+def test_mark_all_read_respects_search(client, conn, add_paper):
+    drone = add_paper(title="Drone racing")
+    other = add_paper(arxiv_id="2612.00002")
+    url = f"/c/{add_paper.category_id}?q=drone&state=unread"
+    r = client.post("/read-all", data=hidden(client.get(url).text, "/read-all"))
+    assert [p["id"] for p in list_papers(conn, state="unread")[0]] == [other] and drone != other
+    assert "q=drone" in r.headers["location"]
+
+
+def test_mark_all_read_spares_papers_that_arrive_later(client, conn, add_paper):
+    add_paper()
+    values = hidden(client.get("/").text, "/read-all")
+    late = add_paper(arxiv_id="2612.00002")
+    client.post("/read-all", data=values)
+    assert [p["id"] for p in list_papers(conn, state="unread")[0]] == [late]
+
+
+def test_last_check_shown_while_next_run_is_active(client, conn, add_paper):
+    finish_run(conn, start_run(conn), 0, None)
+    start_run(conn)
+    assert "belum pernah" not in client.get("/").text

@@ -30,7 +30,7 @@
       <button>Terapkan</button>
     </form>
     {% if papers %}
-    <form method="post" action="/read-all"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="category_id" value="{{ category.id if category else '' }}"><button class="plain">Tandai semua dibaca</button></form>
+    <form method="post" action="/read-all"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="category_id" value="{{ category.id if category else '' }}"><input type="hidden" name="state" value="{{ state }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="up_to" value="{{ up_to }}"><button class="plain">{{ "Tandai semua hasil pencarian dibaca" if q else "Tandai semua dibaca" }}</button></form>
     {% include "_papers.html" %}
     {% else %}<p class="empty">Tidak ada paper di sini.</p>{% endif %}
     {% endif %}
