@@ -1,0 +1,37 @@
+name: atarashi
+
+x-common: &common
+  image: atarashi:latest
+  pull_policy: never
+  user: "${PUID:-1000}:${PGID:-1000}"
+  read_only: true
+  tmpfs: [/tmp]
+  volumes: ["./data:/data"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment:
+    ATARASHI_TZ: "${ATARASHI_TZ:-Asia/Jakarta}"
+    ATARASHI_HTTPS: "${ATARASHI_HTTPS:-0}"
+  logging:
+    driver: json-file
+    options: {max-size: 5m, max-file: "3"}
+
+services:
+  web:
+    <<: *common
+    command: [web]
+    restart: unless-stopped
+    ports: ["${ATARASHI_BIND:-0.0.0.0}:${ATARASHI_PORT:-8080}:8080"]
+    mem_limit: 150m
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
+      interval: 2m
+      timeout: 10s
+      start_period: 30s
+
+  worker:
+    <<: *common
+    command: [worker]
+    profiles: [worker]
+    mem_limit: 400m
+    cpu_shares: 256

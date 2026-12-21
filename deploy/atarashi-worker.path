@@ -1,0 +1,8 @@
+[Unit]
+Description=Atarashi: jalankan worker saat diminta dari web
+
+[Path]
+PathExists=@DIR@/data/trigger
+
+[Install]
+WantedBy=paths.target

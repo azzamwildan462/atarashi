@@ -59,3 +59,22 @@ def _statements(sql: str):
         if sqlite3.complete_statement(buffer):
             yield buffer
             buffer = ""
+
+
+def backup(source: Path, folder: Path, label: str, keep: int = 7) -> Path:
+    """Salin database yang sedang dipakai secara utuh; hanya `keep` salinan terbaru disimpan."""
+    folder.mkdir(exist_ok=True)
+    target = folder / f"atarashi-{label}.db"
+    partial = target.with_suffix(".tmp")
+    partial.unlink(missing_ok=True)
+    # Tanpa connect(): backup sebelum update tidak boleh memigrasi database.
+    original, copy = sqlite3.connect(source), sqlite3.connect(partial)
+    try:
+        original.backup(copy)
+    finally:
+        copy.close()
+        original.close()
+    partial.replace(target)
+    for old in sorted(folder.glob("atarashi-*.db"))[:-keep]:
+        old.unlink()
+    return target

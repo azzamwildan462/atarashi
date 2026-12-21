@@ -5,7 +5,7 @@ import sys
 from datetime import UTC, datetime
 
 from .config import Config
-from .db import connect
+from .db import backup, connect
 
 
 def main() -> int:
@@ -14,12 +14,14 @@ def main() -> int:
     commands.add_parser("worker", help="ambil paper baru sekali, lalu keluar")
     commands.add_parser("web", help="jalankan web server")
     commands.add_parser("set-password", help="atur password web")
+    commands.add_parser("backup", help="salin database ke folder backup")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     config = Config.from_env()
     config.data_dir.mkdir(parents=True, exist_ok=True)
-    return {"worker": _worker, "web": _web, "set-password": _set_password}[args.command](config)
+    return {"worker": _worker, "web": _web, "set-password": _set_password,
+            "backup": _backup}[args.command](config)
 
 
 def _worker(config: Config) -> int:
@@ -44,6 +46,12 @@ def _web(config: Config) -> int:
 
     connect(config.db_path).close()  # migrasi selesai sebelum menerima permintaan
     uvicorn.run(create_app(config), host="0.0.0.0", port=8080, access_log=False)
+    return 0
+
+
+def _backup(config: Config) -> int:
+    label = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+    print(backup(config.db_path, config.data_dir / "backup", label))
     return 0
 
 

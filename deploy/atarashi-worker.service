@@ -1,0 +1,14 @@
+[Unit]
+Description=Atarashi: ambil paper baru
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+WorkingDirectory=@DIR@
+ExecStartPre=/bin/rm -f @DIR@/data/trigger
+ExecStartPre=-/usr/bin/docker rm -f atarashi-worker
+ExecStart=/usr/bin/docker compose run --rm -T --name atarashi-worker worker
+TimeoutStartSec=30min

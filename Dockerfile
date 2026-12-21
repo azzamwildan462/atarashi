@@ -1,0 +1,15 @@
+FROM python:3.12-slim AS build
+WORKDIR /src
+COPY requirements.lock ./
+RUN python -m venv /app && /app/bin/pip install --no-cache-dir --require-hashes -r requirements.lock
+COPY pyproject.toml ./
+COPY src ./src
+RUN /app/bin/pip install --no-cache-dir --no-deps .
+
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 ATARASHI_DATA=/data PATH=/app/bin:$PATH
+COPY --from=build /app /app
+USER 1000:1000
+EXPOSE 8080
+ENTRYPOINT ["atarashi"]
+CMD ["web"]
