@@ -91,7 +91,7 @@ def test_list_filters_by_category_and_read_state(conn, paper, category):
     assert [r["id"] for r in rows] == [pid]
     assert rows[0]["matches"] == [
         {"category_id": cid, "name": "Motion Planning", "score": 87, "matched": ["motion planning"],
-         "similarity": None}
+         "similarity": None, "feedback": None, "can_rate": True}
     ]
     assert [r["id"] for r in list_papers(conn, 1)[0]] == [pid]
     set_state(conn, 1, pid, read=True)

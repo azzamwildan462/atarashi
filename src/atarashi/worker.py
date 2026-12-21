@@ -1,4 +1,5 @@
 import fcntl
+import hashlib
 import json
 import logging
 import sqlite3
@@ -22,6 +23,8 @@ EMBED_BATCH = 32
 EMBED_BUDGET = 15 * 60  # detik per putaran; sisanya dilanjutkan putaran berikutnya
 MIN_CORPUS = 50         # paper pembanding sebelum kemiripan makna bisa dinilai
 CORPUS_GROWTH = 1.5
+# Paling baik di simulasi: 6 topik pada 1.000 paper cs.RO, 1 sampai 10 penilaian.
+LIKED, DISLIKED = 1.0, 0.5
 
 log = logging.getLogger("atarashi.worker")
 
@@ -171,9 +174,11 @@ class _Run:
             return False
         old = self._current_profile(category)
         size = store.corpus_size(self.conn, category.arxiv_fields)
-        if old and size < old["corpus"] * CORPUS_GROWTH:
+        rated = store.feedback_vectors(self.conn, category.id)
+        same_feedback = old and old["feedback"] == _fingerprint(rated)
+        if same_feedback and size < old["corpus"] * CORPUS_GROWTH:
             return False
-        profile = self._build_profile(category, size, old and old["vector"])
+        profile = self._build_profile(category, size, old and old["topic"], rated)
         if profile is None:
             return False
         with transaction(self.conn):
@@ -182,18 +187,21 @@ class _Run:
             store.save_profile(self.conn, category.id, profile)
         return True
 
-    def _build_profile(self, category: Category, size: int, vector: bytes | None) -> dict | None:
+    def _build_profile(
+        self, category: Category, size: int, topic: bytes | None = None, rated=()
+    ) -> dict | None:
         if size < MIN_CORPUS:
             return None
-        if vector is None:
+        if topic is None:
             parts = self._embed(_topic_texts(category))
             if parts is None:
                 return None
-            vector = _pack(_unit(parts.mean(axis=0)))
+            topic = _pack(_unit(parts.mean(axis=0)))
+        vector = _pack(_shift(_unpack([topic])[0], rated))
         others = _unpack(store.corpus_vectors(self.conn, category.arxiv_fields))
         scores = others @ _unpack([vector])[0]
         return {
-            "source": _source(category), "topic": vector, "feedback": "", "vector": vector, "corpus": size,
+            "source": _source(category), "topic": topic, "feedback": _fingerprint(rated), "vector": vector, "corpus": size,
             "mean": float(scores.mean()), "std": max(float(scores.std()), 1e-3),
         }
 
@@ -201,7 +209,7 @@ class _Run:
         profile = None
         if category.semantic and has_topic(category):
             size = store.corpus_size(self.conn, category.arxiv_fields)
-            profile = self._build_profile(category, size, None)
+            profile = self._build_profile(category, size)
         since, found, checked, oldest = iso(self.now - MAX_WINDOW), [], 0, iso(self.now)
         for batch in store.iter_papers(self.conn, since=since):
             z = _z_scores(store.get_embeddings(self.conn, [i for i, _ in batch]), profile)
@@ -272,6 +280,20 @@ def _source(category: Category) -> str:
 
 def _unit(vector: np.ndarray) -> np.ndarray:
     return vector / max(float(np.linalg.norm(vector)), 1e-9)
+
+
+def _fingerprint(rated) -> str:
+    return hashlib.sha256(json.dumps([(id, relevant) for id, relevant, _ in rated]).encode()).hexdigest()
+
+
+def _shift(topic: np.ndarray, rated) -> np.ndarray:
+    """Geser topik ke paper yang relevan dan menjauhi yang tidak; makin banyak nilai, makin kuat."""
+    vector = topic.copy()
+    for wanted, weight in ((True, LIKED), (False, -DISLIKED)):
+        blobs = [blob for _, relevant, blob in rated if relevant is wanted]
+        if blobs:
+            vector += weight * len(blobs) / (len(blobs) + 2) * _unpack(blobs).mean(axis=0)
+    return _unit(vector)
 
 
 def _pack(vector: np.ndarray) -> bytes:

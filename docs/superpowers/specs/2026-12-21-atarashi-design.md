@@ -1,6 +1,6 @@
 # Atarashi: pemantau riset baru, self-hosted
 
-Status: arsitektur disetujui dengan Docker (21 Desember 2026). Belum ada kode.
+Status: arsitektur disetujui dengan Docker (21 Desember 2026). Fase 1-5 sudah dibuat; uji di PC tujuan dan uji jalan 7 hari belum dilakukan.
 
 Tanda **[usul]** berarti keputusan Claude yang belum dikonfirmasi pemilik proyek.
 
@@ -42,7 +42,7 @@ Contoh kategori:
 | OpenAlex mengenali ETH Zurich (`I35440088`) dan bisa menyaring institusi sekaligus kata kunci. | Kategori B memakai OpenAlex. |
 | Pada 25 paper arXiv di OpenAlex, 17 punya data institusi dan 8 tidak. | Filter kampus tidak akan lengkap. Daftar penulis dipakai sebagai cadangan. |
 | Paper contoh itu masuk OpenAlex 1-4 hari setelah terbit. | Kategori A cepat lewat arXiv. Kategori B telat beberapa hari. |
-| OpenAlex tanpa key berbagi jatah $0,10/hari per IP. Key gratis memberi $1/hari. Satu pencarian contoh memakai $0,001. | Perlu key gratis. |
+| OpenAlex tanpa key berbagi jatah $0,10/hari per IP. Key gratis memberi $1/hari. Satu pencarian contoh memakai $0,001. | Key gratis disarankan, tidak wajib: pada Fase 3 terukur $0,0001 per halaman untuk kampus dan penulis. |
 | Model MiniLM int8 berukuran 23 MB, BGE-small int8 34 MB. | Ukuran file aman. Pemakaian RAM belum diukur, jadi diuji di Fase 0. |
 
 PC tujuan belum diperiksa. Semua angka RAM di bawah adalah target, bukan hasil ukur.

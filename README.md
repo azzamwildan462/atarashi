@@ -1,6 +1,7 @@
 # Atarashi
 
-Pemantau riset baru untuk PC kecil. Saat ini: arXiv, kategori berbasis kata kunci dan kemiripan makna, web UI, dan banyak akun.
+Pemantau riset baru untuk PC kecil. Sumbernya arXiv dan OpenAlex; kategorinya memakai kata kunci, kemiripan makna,
+kampus, dan penulis. Kabar dikirim lewat web dan Telegram, dan satu server bisa dipakai banyak akun.
 Tiap akun punya kategori, paper tersimpan, dan status baca sendiri, serta bisa masuk dari banyak perangkat.
 Rancangan lengkap ada di `docs/superpowers/specs/`.
 
@@ -34,6 +35,19 @@ Rangkuman dikirim sekali sehari (bawaan 07.00). Kategori tertentu bisa dibuat la
 Token disimpan di `data/telegram-token` dan tidak ikut backup, jadi pasang lagi setelah pindah PC.
 
 Database disalin otomatis sekali sehari ke `data/backup/`; tujuh salinan terakhir disimpan, termasuk salinan sebelum update.
+
+## Kampus, penulis, dan jurnal
+
+Data kampus dan penulis datang dari OpenAlex, biasanya 1-4 hari setelah terbit, dan tidak selalu lengkap.
+Ini berjalan tanpa key. Jika jatah hariannya habis, superadmin bisa memasang key gratis di halaman **Akun**.
+
+## Aplikasi dan API
+
+Buka alamat web di HP, lalu pilih **Tambahkan ke layar utama**. Pemasangan penuh sebagai aplikasi butuh HTTPS,
+misalnya lewat Tailscale; setelah itu isi `ATARASHI_HTTPS=1` di `.env`.
+
+Untuk aplikasi buatan sendiri, buat token di **Pengaturan**, lalu kirim `Authorization: Bearer <token>` ke `/api/v1/...`.
+Skema lengkapnya ada di `/api/v1/openapi.json`.
 
 ## Rilis ke Docker Hub
 

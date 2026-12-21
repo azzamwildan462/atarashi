@@ -102,3 +102,7 @@ th, td { text-align: left; padding: .4rem .6rem .4rem 0; border-bottom: 1px soli
 .chosen { display: flex; flex-wrap: wrap; gap: .4rem; }
 .chosen li { display: flex; align-items: center; gap: .3rem; border: 1px solid var(--line); border-radius: 6px; padding-left: .7rem; }
 .chosen button { border: 0; background: none; }
+.rate { display: inline-flex; gap: .3rem; margin-left: .5rem; }
+.rate button { min-height: 2rem; padding: .1rem .6rem; }
+[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.reasons li { margin: .4rem 0; }

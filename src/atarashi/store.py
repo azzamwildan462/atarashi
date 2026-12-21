@@ -8,7 +8,7 @@ from . import taxonomy
 from .db import transaction
 from .matching import normalize
 from .models import Category, Entity, Keyword, MatchResult, Paper
-from .queries import build_queries
+from .queries import build_queries, label
 
 STALE_JOB = timedelta(minutes=30)
 MAX_CATEGORIES = 30  # per akun, supaya satu putaran worker tetap selesai dalam 30 menit
@@ -259,15 +259,41 @@ def _paper_dicts(conn, user_id: int, rows) -> list[dict]:
     by_id = {d["id"]: d for d in papers}
     marks = ", ".join("?" * len(by_id))
     for m in conn.execute(
-        "SELECT m.*, c.name FROM matches m JOIN categories c ON c.id = m.category_id"
+        "SELECT m.*, c.name, f.relevant, c.semantic AND (trim(c.description) <> '' OR EXISTS ("
+        "SELECT 1 FROM category_rules r WHERE r.category_id = c.id AND r.kind = 'keyword')) AS can_rate"
+        " FROM matches m JOIN categories c ON c.id = m.category_id"
+        " LEFT JOIN feedback f ON f.category_id = m.category_id AND f.paper_id = m.paper_id"
         f" WHERE c.user_id = ? AND m.paper_id IN ({marks}) ORDER BY m.score DESC, c.name",
         (user_id, *by_id),
     ):
         by_id[m["paper_id"]]["matches"].append({
             "category_id": m["category_id"], "name": m["name"],
             "score": m["score"], "matched": json.loads(m["matched"]), "similarity": m["similarity"],
+            "feedback": None if m["relevant"] is None else bool(m["relevant"]),
+            "can_rate": bool(m["can_rate"]),
         })
     return papers
+
+
+def set_feedback(conn, category_id: int, paper_id: int, relevant: bool | None) -> None:
+    """Nilai untuk satu kategori; dipakai worker pada pengecekan berikutnya."""
+    if relevant is None:
+        conn.execute(
+            "DELETE FROM feedback WHERE category_id = ? AND paper_id = ?", (category_id, paper_id)
+        )
+        return
+    conn.execute(
+        "INSERT INTO feedback VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET relevant = ?3",
+        (category_id, paper_id, relevant),
+    )
+
+
+def feedback_vectors(conn, category_id: int) -> list[tuple[int, bool, bytes]]:
+    return [(r[0], bool(r[1]), r[2]) for r in conn.execute(
+        "SELECT f.paper_id, f.relevant, e.vector FROM feedback f"
+        " JOIN embeddings e ON e.paper_id = f.paper_id WHERE f.category_id = ? ORDER BY f.paper_id",
+        (category_id,),
+    )]
 
 
 def purge_unmatched(conn, days: int = 90) -> int:
@@ -635,7 +661,7 @@ def status(conn, user_id: int) -> dict:
     names = {f"openalex:{e.id}": e.name for c in categories for e in (*c.institutions, *c.authors)}
     queries = set(build_queries(categories))
     sources = [
-        s | {"label": names.get(s["query"], s["query"]).replace("openalex:search:", "di luar arXiv: ")}
+        s | {"label": label(s["query"], names)}
         for s in source_states(conn) if s["query"] in queries
     ]
     last = conn.execute(

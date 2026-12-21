@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from .. import store
 from ..models import Category, Entity, Keyword
-from .deps import Conn, CurrentSession, Id, Settings, require_csrf, request_work, wake_worker
+from .deps import Conn, CurrentSession, Id, Settings, rate_paper, require_csrf, request_work, wake_worker
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_csrf)])
 
@@ -59,6 +59,10 @@ class CategoryPatch(BaseModel):
 class StateBody(BaseModel):
     read: bool | None = None
     saved: bool | None = None
+
+
+class FeedbackBody(BaseModel):
+    relevant: bool | None  # null membatalkan penilaian
 
 
 def _fields(body: BaseModel) -> dict:
@@ -153,6 +157,11 @@ def paper_state(paper_id: Id, body: StateBody, conn: Conn, session: CurrentSessi
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
     store.set_state(conn, session.user_id, paper_id, **changes)
     return paper | changes
+
+
+@router.put("/categories/{category_id}/papers/{paper_id}/feedback")
+def rate(category_id: Id, paper_id: Id, body: FeedbackBody, conn: Conn, session: CurrentSession):
+    return _found(rate_paper(conn, session.user_id, category_id, paper_id, body.relevant), "Paper")
 
 
 @router.get("/status")

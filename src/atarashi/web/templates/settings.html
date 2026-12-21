@@ -44,9 +44,20 @@
     <form method="post" action="/settings/password" class="stack">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>Password lama <input type="password" name="old" autocomplete="current-password" required></label>
-      <label>Password baru <input type="password" name="new" autocomplete="new-password" minlength="10" required><span class="hint">Minimal 10 karakter. Semua perangkat harus masuk lagi.</span></label>
+      <label>Password baru <input type="password" name="new" autocomplete="new-password" minlength="10" required><span class="hint">Minimal 10 karakter. Semua perangkat harus masuk lagi dan semua token API hangus.</span></label>
       <button>Ganti password</button>
     </form>
+  </section>
+  <section id="tokens">
+    <h2>Token API</h2>
+    <p class="hint">Untuk aplikasi atau skrip buatan sendiri. Token bisa membaca dan mengubah kategorimu, tetapi tidak bisa mengelola akun.</p>
+    {% if new_token %}<div class="notice" role="status"><p>Salin sekarang, token ini tidak ditampilkan lagi:</p><code>{{ new_token }}</code></div>{% endif %}
+    {% if tokens %}<ul class="rows">
+      {% for t in tokens %}<li><div><b>{{ t.name }}</b><br><span class="meta">Dibuat {{ t.created_at | moment }} · terakhir dipakai {{ t.last_used | moment }}</span></div>
+      <form method="post" action="/settings/tokens/{{ t.id }}/end" data-confirm="Cabut token {{ t.name }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Cabut</button></form></li>{% endfor %}
+    </ul>{% endif %}
+    <form method="post" action="/settings/tokens" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Nama token <input name="name" placeholder="HP" maxlength="80" required></label><button>Buat token</button></form>
   </section>
   <section>
     <h2>Perangkat yang masuk</h2>

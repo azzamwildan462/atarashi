@@ -5,7 +5,8 @@
   <details><summary>{{ p.abstract | truncate(300, false, "…", 0) }}</summary><p>{{ p.abstract }}</p></details>
   {% else %}<p>{{ p.abstract }}</p>{% endif %}
   <ul class="reasons">
-    {% for m in p.matches %}<li><b>{{ m.name }}</b> <span class="score">skor {{ m.score }}</span>{% include "_reason.html" %}</li>{% endfor %}
+    {% for m in p.matches %}<li><b>{{ m.name }}</b> <span class="score">skor {{ m.score }}</span>{% include "_reason.html" %}{% if m.can_rate %}
+      <span class="rate">{% for value, label, on in [("1", "Relevan", m.feedback is true), ("0", "Tidak relevan", m.feedback is false)] %}<button hx-post="/papers/{{ p.id }}/feedback" hx-vals='{"category_id": "{{ m.category_id }}", "relevant": "{{ "" if on else value }}"}' hx-target="closest article" hx-swap="outerHTML" aria-pressed="{{ on | lower }}" aria-label="{{ label }} untuk {{ m.name }}">{{ label }}</button>{% endfor %}</span>{% endif %}</li>{% endfor %}
   </ul>
   <div class="actions">
     <button hx-post="/papers/{{ p.id }}/state" hx-vals='{"saved": "{{ 0 if p.saved else 1 }}"}' hx-target="closest article" hx-swap="outerHTML" aria-pressed="{{ p.saved | lower }}">{{ "Tersimpan" if p.saved else "Simpan" }}</button>

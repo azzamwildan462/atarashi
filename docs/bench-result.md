@@ -37,3 +37,8 @@ Belum diuji: pemasangan di PC tujuan, unit systemd yang sebenarnya, dan reboot.
 Worker dengan MiniLM, 1.000 paper cs.RO dinilai dari nol: 33 detik, puncak container 227 MB (batas 400 MB).
 Kategori Motion Planning: 27 paper cocok kata kunci, 20 tambahan hanya dari makna.
 Ukuran image naik dari 151 MB menjadi 363 MB. Kecepatan di PC tujuan belum diukur.
+
+## Fase 3, diukur di laptop dalam container (21 Desember 2026)
+
+Tiga kategori (dua ETH Zurich, satu kata kunci di luar arXiv), 1.433 paper dari nol: 83 detik, puncak container 258 MB (batas 400 MB).
+Web setelah semua fitur: 52 MB (batas 150 MB). 71 paper ditemukan di dua sumber dan digabung.

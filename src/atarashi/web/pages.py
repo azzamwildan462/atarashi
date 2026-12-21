@@ -10,7 +10,7 @@ from .. import auth, notifier, store
 from ..auth import Session
 from ..models import Category, Entity, Keyword
 from ..keyfile import read_key
-from .deps import COOKIE, Conn, CurrentSession, Id, Settings, require_csrf, request_work, wake_worker
+from .deps import COOKIE, Conn, CurrentSession, Id, Settings, rate_paper, require_csrf, request_work, wake_worker
 from .templating import render
 
 State = Literal["all", "unread", "saved"]
@@ -107,6 +107,18 @@ def paper_state(
     changes = {k: v for k, v in (("read", read), ("saved", saved)) if v is not None}
     store.set_state(conn, session.user_id, paper_id, **changes)
     return render(request, "_card.html", p=paper | changes)
+
+
+@router.post("/papers/{paper_id}/feedback")
+def feedback(
+    request: Request, paper_id: Id, conn: Conn, session: CurrentSession,
+    category_id: Annotated[int, Form(ge=1, le=2**63 - 1)], relevant: Annotated[Literal["", "0", "1"], Form()] = "",
+):
+    value = None if relevant == "" else relevant == "1"
+    paper = rate_paper(conn, session.user_id, category_id, paper_id, value)
+    if paper is None:
+        raise HTTPException(404, "Paper tidak ditemukan")
+    return render(request, "_card.html", p=paper)
 
 
 @router.post("/read-all")
@@ -281,7 +293,8 @@ def settings_view(request, conn, config, session, status_code=200, **context):
         request, "settings.html", status_code, tz=config.tz,
         bot=store.get_setting(conn, "telegram_bot") if has_bot else None,
         telegram=notifier.get_link(conn, session.user_id),
-        status=store.status(conn, session.user_id), devices=auth.list_devices(conn, session), **context,
+        status=store.status(conn, session.user_id), devices=auth.list_devices(conn, session),
+        tokens=auth.list_tokens(conn, session.user_id), **context,
     )
 
 
@@ -318,3 +331,24 @@ def end_device(device_id: Id, conn: Conn, session: CurrentSession):
     if not auth.end_device(conn, session, device_id):
         raise HTTPException(404, "Perangkat tidak ditemukan")
     return RedirectResponse("/settings", 303)
+
+
+@router.post("/settings/tokens")
+def create_token(
+    request: Request, conn: Conn, config: Settings, session: CurrentSession,
+    name: Annotated[str, Form(max_length=200)] = "",
+):
+    try:
+        token = auth.create_token(conn, session.user_id, name)
+    except ValueError as e:
+        return settings_view(request, conn, config, session, 422, error=str(e))
+    response = settings_view(request, conn, config, session, new_token=token)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/settings/tokens/{token_id}/end")
+def end_token(token_id: Id, conn: Conn, session: CurrentSession):
+    if not auth.end_token(conn, session.user_id, token_id):
+        raise HTTPException(404, "Token tidak ditemukan")
+    return RedirectResponse("/settings#tokens", 303)

@@ -44,6 +44,8 @@ def devices(conn: Conn, session: CurrentSession):
 
 @me.delete("/devices/{device_id}", status_code=204)
 def end_device(device_id: Id, conn: Conn, session: CurrentSession) -> None:
+    if session.via_token:
+        raise HTTPException(403, "Kelola perangkat lewat browser")
     if not auth.end_device(conn, session, device_id):
         raise HTTPException(404, "Perangkat tidak ditemukan")
 

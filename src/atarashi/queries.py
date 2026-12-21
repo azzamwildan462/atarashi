@@ -33,3 +33,14 @@ def build_queries(categories: list[Category]) -> list[str]:
 def _phrase(text: str) -> str:
     """Buang tanda baca supaya kata kunci tidak bisa mengubah susunan kueri."""
     return " ".join(re.sub(r"[\W_]+", " ", text).split())
+
+
+def label(query: str, names: dict[str, str]) -> str:
+    """Nama sumber untuk ditampilkan; `names` memetakan kueri kampus dan penulis ke namanya."""
+    if query.startswith("cat:"):
+        return f"arXiv {query.removeprefix('cat:')}"
+    if query.startswith("openalex:search:"):
+        return f"Di luar arXiv: {query.removeprefix('openalex:search:').replace('|', ', ')}"
+    if query.startswith("ti:"):
+        return f"arXiv: {', '.join(re.findall(r'ti:\"([^\"]*)\"', query))}"
+    return names.get(query, query)
