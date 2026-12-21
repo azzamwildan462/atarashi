@@ -80,4 +80,7 @@ th, td { text-align: left; padding: .4rem .6rem .4rem 0; border-bottom: 1px soli
 
 @media (max-width: 760px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1rem; }
+  .filters { flex-wrap: wrap; }
+  .filters input { flex-basis: 100%; }
+  .filters select { flex: 1; }
 }
