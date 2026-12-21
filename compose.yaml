@@ -1,8 +1,8 @@
 name: atarashi
 
 x-common: &common
-  image: atarashi:latest
-  pull_policy: never
+  image: "${ATARASHI_IMAGE:-atarashi:latest}"
+  pull_policy: missing
   user: "${PUID:-1000}:${PGID:-1000}"
   read_only: true
   tmpfs: [/tmp]

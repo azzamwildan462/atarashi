@@ -6,24 +6,40 @@ Rancangan lengkap ada di `docs/superpowers/specs/`.
 
 ## Pasang
 
-PC tujuan butuh Docker, Compose v2, dan systemd. Dari laptop:
+PC tujuan butuh Docker, Compose v2, dan systemd. Salin `compose.yaml`, `.env.example`, dan folder
+`deploy/` ke sana (atau `git clone` repo ini), lalu dari folder itu:
 
 ```bash
-deploy/ship.sh pengguna@alamat-pc     # tes, build, dan kirim image
+sudo deploy/install.sh namamu/atarashi
 ```
 
-Lalu di PC tujuan (hanya pertama kali):
+Skrip itu mengambil image dari Docker Hub, meminta username dan password superadmin, menyalakan web
+di port 8080, dan memasang jadwal tiap jam. Akun lain dibuat superadmin lewat menu **Akun** di web.
+Tidak ada pendaftaran terbuka.
 
-```bash
-cd atarashi && sudo deploy/install.sh
-```
+Tanpa Docker Hub: jalankan `deploy/ship.sh pengguna@alamat-pc` dari laptop, lalu
+`sudo deploy/install.sh` di PC tujuan.
 
-Skrip itu meminta username dan password superadmin, menyalakan web di port 8080, dan memasang jadwal tiap jam.
-Akun lain dibuat superadmin lewat menu **Akun** di web. Tidak ada pendaftaran terbuka.
+## Rilis ke Docker Hub
+
+Workflow `.github/workflows/docker.yml` menjalankan tes, mencoba image, lalu mengunggahnya untuk
+Intel/AMD dan ARM. Sekali saja, di GitHub: **Settings > Secrets and variables > Actions**
+
+- Variable `DOCKERHUB_USERNAME`: username Docker Hub
+- Secret `DOCKERHUB_TOKEN`: access token Docker Hub dengan izin Read & Write
+
+| Pemicu | Tag yang diunggah |
+|---|---|
+| Push ke cabang utama | `latest`, `sha-xxxxxxx` |
+| `git tag v0.2.0 && git push --tags` | `0.2.0`, `0.2`, `sha-xxxxxxx` |
+| Pull request | tidak diunggah, hanya diuji |
+
+Repo yang baru dibuat otomatis oleh unggahan pertama biasanya publik. Image tidak memuat password atau data.
 
 ## Update dan rollback
 
-Update: jalankan lagi `deploy/ship.sh`. Database disalin ke `data/backup/` sebelum web diganti.
+Di PC tujuan: `deploy/update.sh`. Database disalin ke `data/backup/` sebelum versi baru diambil.
+(Jika memakai cara tanpa Docker Hub, jalankan lagi `deploy/ship.sh`.)
 
 Versi satu password yang diperbarui ke versi ini berubah menjadi akun superadmin bernama `admin` dengan password lama.
 
@@ -33,12 +49,14 @@ jadi pulihkan juga backup-nya. Perubahan setelah backup itu akan hilang.
 ```bash
 sudo systemctl stop atarashi-worker.timer atarashi-worker.path atarashi-worker.service
 docker compose stop web
-docker tag atarashi:previous atarashi:latest
+sed -i 's|^ATARASHI_IMAGE=.*|ATARASHI_IMAGE=atarashi:previous|' .env
 mkdir -p data/diganti && mv data/atarashi.db* data/diganti/   # lewati dua baris ini jika
 cp data/backup/atarashi-<waktu>.db data/atarashi.db           # struktur database tidak berubah
 docker compose up -d web
 sudo systemctl start atarashi-worker.timer atarashi-worker.path
 ```
+
+Untuk kembali mengikuti rilis baru, isi lagi `ATARASHI_IMAGE` dengan nama image Docker Hub.
 
 Jika file `deploy/atarashi-worker.*` berubah, jalankan lagi `sudo deploy/install.sh` setelah update.
 
