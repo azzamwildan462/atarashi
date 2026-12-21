@@ -25,6 +25,7 @@ Jalankan ulang di PC tujuan (folder `bench/models` diisi model ONNX dan tokenize
 | Proses | RAM | Batas |
 |---|---|---|
 | Web, setelah dipakai | 39-40 MB | 150 MB |
+| Web, setelah 120 login gagal beruntun | 49 MB (sebelum penyetelan malloc: tumbang) | 150 MB |
 | Worker di container, dua pengecekan berurutan | puncak 23 MB (cgroup) | 400 MB |
 | Worker di luar container, unduhan awal 30 hari (2.452 paper cs.RO, 55 cocok) | puncak 44 MB (RSS) | - |
 
