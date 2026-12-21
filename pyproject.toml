@@ -27,7 +27,7 @@ atarashi = "atarashi.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-atarashi = ["schema.sql", "web/templates/*.html", "web/static/*"]
+atarashi = ["*.sql", "web/templates/*.html", "web/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

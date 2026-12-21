@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Akun - Atarashi{% endblock %}
+{% block body %}
+<main class="form">
+  <h1>Akun</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if stale_sources %}<p class="notice bad" role="alert">{{ stale_sources }} sumber belum berhasil dicek lebih dari 24 jam.</p>{% endif %}
+  <ul class="rows">
+    {% for a in accounts %}
+    <li class="account">
+      <div><b>{{ a.username }}</b>{% if a.role == "superadmin" %} (superadmin){% elif not a.active %} <span class="bad">(nonaktif)</span>{% endif %}<br>
+      <span class="meta">{{ a.category_count }} kategori · terakhir dipakai {{ a.last_seen | moment }}</span></div>
+      {% if a.role != "superadmin" %}
+      <details><summary class="button">Kelola</summary>
+        <form method="post" action="/accounts/{{ a.id }}/password" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>Password baru <input type="password" name="password" autocomplete="new-password" minlength="10" required></label><button>Atur ulang password</button></form>
+        <form method="post" action="/accounts/{{ a.id }}/active"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="active" value="{{ 0 if a.active else 1 }}"><button>{{ "Nonaktifkan" if a.active else "Aktifkan" }}</button></form>
+        <form method="post" action="/accounts/{{ a.id }}/delete" data-confirm="Hapus akun {{ a.username }} beserta semua kategori dan paper tersimpannya? Ini tidak bisa dibatalkan."><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Hapus akun</button></form>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <section>
+    <h2>Buat akun</h2>
+    <form method="post" action="/accounts" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Username <input name="username" autocomplete="off" autocapitalize="off" minlength="2" maxlength="32" required></label>
+      <label>Password awal <input type="password" name="password" autocomplete="new-password" minlength="10" required><span class="hint">Minimal 10 karakter. Pemilik akun bisa menggantinya di Pengaturan.</span></label>
+      <button class="primary">Buat akun</button></form>
+  </section>
+  <section>
+    <h2>50 proses terakhir</h2>
+    {% if runs %}
+    <div class="scroll"><table><thead><tr><th>Mulai</th><th>Hasil</th><th>Paper baru atau berubah</th></tr></thead><tbody>
+      {% for r in runs %}<tr><td>{{ r.started_at | moment }}</td><td>{% if r.ok %}OK{% elif r.finished_at %}<span class="bad">{{ r.error }}</span>{% else %}Berjalan atau terhenti{% endif %}</td><td>{{ r.new_papers }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<p>Belum ada proses.</p>{% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -16,6 +16,7 @@
 <header class="top">
   <a class="brand" href="/">Atarashi</a>
   <nav>
+    {% if me.is_superadmin %}<a href="/accounts">Akun</a>{% endif %}
     <a href="/settings">Pengaturan</a>
     <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Keluar</button></form>
   </nav>

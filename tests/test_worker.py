@@ -43,7 +43,7 @@ def test_new_paper_lands_in_category(conn, paper, category, lock):
     cid = save_category(conn, category)
     unrelated = replace(paper, arxiv_id="2612.00002", title="Lain")
     assert run_once(conn, FakeArxiv({"cat:cs.RO": [[paper, unrelated]]}), NOW, lock) == 0
-    assert [p["arxiv_id"] for p in list_papers(conn, category_id=cid)[0]] == ["2612.00001"]
+    assert [p["arxiv_id"] for p in list_papers(conn, 1, category_id=cid)[0]] == ["2612.00001"]
     assert list_runs(conn)[0]["ok"] == 1
 
 
@@ -53,7 +53,7 @@ def test_watermark_unchanged_when_page_two_fails(conn, paper, category, lock):
     later = NOW + timedelta(hours=1)
     client = FakeArxiv({"cat:cs.RO": [[paper], SourceError("putus")]})
     assert run_once(conn, client, later, lock) == 1
-    assert len(list_papers(conn)[0]) == 1
+    assert len(list_papers(conn, 1)[0]) == 1
     s = state(conn)
     assert (s["watermark"], s["error"], s["failing_since"]) == (iso(NOW), "putus", iso(later))
 
@@ -72,7 +72,7 @@ def test_other_query_continues_after_failure(conn, paper, category, lock):
     save_category(conn, replace(category, arxiv_fields=("cs.AI", "cs.RO")))
     client = FakeArxiv({"cat:cs.AI": [SourceError("putus")], "cat:cs.RO": [[paper]]})
     assert run_once(conn, client, NOW, lock) == 1
-    assert len(list_papers(conn, matched_only=True)[0]) == 1
+    assert len(list_papers(conn, 1)[0]) == 1
 
 
 def test_late_announced_paper_found(conn, paper, category, lock):
@@ -80,7 +80,7 @@ def test_late_announced_paper_found(conn, paper, category, lock):
     run_once(conn, FakeArxiv(), NOW, lock)
     late = replace(paper, published=iso(NOW - timedelta(days=4)))
     run_once(conn, FakeArxiv({"cat:cs.RO": [[late]]}), NOW + timedelta(hours=1), lock)
-    assert len(list_papers(conn, matched_only=True)[0]) == 1
+    assert len(list_papers(conn, 1)[0]) == 1
 
 
 def test_long_downtime_capped_at_30_days(conn, category, lock):
@@ -136,7 +136,7 @@ def test_edited_keywords_drop_old_match(conn, paper, category, lock):
     enqueue(conn, "refresh_category", cid)
     client = FakeArxiv()
     run_once(conn, client, NOW, lock)
-    assert list_papers(conn, category_id=cid)[0] == []
+    assert list_papers(conn, 1, category_id=cid)[0] == []
     assert client.calls == []  # paper lokal sudah lengkap, tidak perlu mengunduh ulang
 
 
@@ -146,7 +146,7 @@ def test_second_category_filled_from_local_papers(conn, paper, category, lock):
     cid = save_category(conn, replace(category, name="Lengan", keywords=(Keyword("arm", 3),)))
     enqueue(conn, "refresh_category", cid)
     run_once(conn, FakeArxiv(), NOW, lock)
-    assert len(list_papers(conn, category_id=cid)[0]) == 1
+    assert len(list_papers(conn, 1, category_id=cid)[0]) == 1
 
 
 def test_category_deleted_during_fetch(conn, paper, category, lock):

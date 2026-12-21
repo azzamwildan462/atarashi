@@ -23,6 +23,7 @@ class Keyword:
 @dataclass(frozen=True)
 class Category:
     id: int | None
+    user_id: int
     name: str
     description: str
     keywords: tuple[Keyword, ...]

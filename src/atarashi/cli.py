@@ -2,6 +2,7 @@ import argparse
 import getpass
 import logging
 import sys
+from contextlib import closing
 from datetime import UTC, datetime
 
 from .config import Config
@@ -13,16 +14,20 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("worker", help="ambil paper baru sekali, lalu keluar")
     commands.add_parser("web", help="jalankan web server")
-    commands.add_parser("set-password", help="atur password web")
-    commands.add_parser("has-password", help="kode keluar 0 jika password sudah diatur")
+    commands.add_parser("create-superadmin", help="buat akun pertama")
+    commands.add_parser("has-superadmin", help="kode keluar 0 jika superadmin sudah ada")
+    reset = commands.add_parser("set-password", help="atur ulang password sebuah akun")
+    reset.add_argument("username")
     commands.add_parser("backup", help="salin database ke folder backup")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     config = Config.from_env()
     config.data_dir.mkdir(parents=True, exist_ok=True)
-    return {"worker": _worker, "web": _web, "set-password": _set_password,
-            "has-password": _has_password, "backup": _backup}[args.command](config)
+    if args.command == "set-password":
+        return _set_password(config, args.username)
+    return {"worker": _worker, "web": _web, "backup": _backup,
+            "create-superadmin": _create_superadmin, "has-superadmin": _has_superadmin}[args.command](config)
 
 
 def _worker(config: Config) -> int:
@@ -56,41 +61,63 @@ def _backup(config: Config) -> int:
     return 0
 
 
-def _set_password(config: Config) -> int:
-    from .auth import MIN_LENGTH, require_valid, set_password
+def _ask(prompt: str, secret: bool = False) -> str:
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().rstrip("\n")
+    return getpass.getpass(prompt) if secret else input(prompt)
+
+
+def _with_new_password(action) -> int:
+    """Minta password sampai diterima (3 kali di terminal), lalu jalankan `action(password)`."""
+    from .auth import MIN_LENGTH, require_valid
 
     interactive = sys.stdin.isatty()
     for _ in range(3 if interactive else 1):
-        if interactive:
-            password = getpass.getpass(f"Password baru (minimal {MIN_LENGTH} karakter): ")
-        else:
-            password = sys.stdin.readline().rstrip("\n")
+        password = _ask(f"Password (minimal {MIN_LENGTH} karakter): ", secret=True)
         try:
             require_valid(password)
+            if interactive and _ask("Ulangi password: ", secret=True) != password:
+                raise ValueError("Password tidak sama")
+            action(password)
         except ValueError as e:
             print(e, file=sys.stderr)
             continue
-        if interactive and getpass.getpass("Ulangi: ") != password:
-            print("Password tidak sama", file=sys.stderr)
-            continue
-        conn = connect(config.db_path)
-        try:
-            set_password(conn, password)
-        finally:
-            conn.close()
-        print("Password tersimpan")
+        print("Tersimpan")
         return 0
     return 1
 
 
-def _has_password(config: Config) -> int:
-    from .auth import has_password
+def _create_superadmin(config: Config) -> int:
+    from .auth import clean_username, create_user, has_superadmin
 
-    conn = connect(config.db_path)
-    try:
-        return 0 if has_password(conn) else 1
-    finally:
-        conn.close()
+    with closing(connect(config.db_path)) as conn:
+        if has_superadmin(conn):
+            print("Superadmin sudah ada", file=sys.stderr)
+            return 1
+        try:
+            username = clean_username(_ask("Username superadmin: "))
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 1
+        return _with_new_password(lambda pw: create_user(conn, username, pw, role="superadmin"))
+
+
+def _has_superadmin(config: Config) -> int:
+    from .auth import has_superadmin
+
+    with closing(connect(config.db_path)) as conn:
+        return 0 if has_superadmin(conn) else 1
+
+
+def _set_password(config: Config, username: str) -> int:
+    from .auth import find_user_id, set_password
+
+    with closing(connect(config.db_path)) as conn:
+        user_id = find_user_id(conn, username)
+        if user_id is None:
+            print(f"Akun {username!r} tidak ditemukan", file=sys.stderr)
+            return 1
+        return _with_new_password(lambda pw: set_password(conn, user_id, pw))
 
 
 if __name__ == "__main__":

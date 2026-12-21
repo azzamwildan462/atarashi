@@ -3,6 +3,7 @@
 {% block body %}
 <main class="form">
   <h1>Pengaturan</h1>
+  <p class="meta">Masuk sebagai {{ me.username }}</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <section>
     <h2>Sumber</h2>
@@ -24,12 +25,13 @@
     </form>
   </section>
   <section>
-    <h2>50 proses terakhir</h2>
-    {% if runs %}
-    <div class="scroll"><table><thead><tr><th>Mulai</th><th>Hasil</th><th>Paper baru atau berubah</th></tr></thead><tbody>
-      {% for r in runs %}<tr><td>{{ r.started_at | moment }}</td><td>{% if r.ok %}OK{% elif r.finished_at %}<span class="bad">{{ r.error }}</span>{% else %}Berjalan atau terhenti{% endif %}</td><td>{{ r.new_papers }}</td></tr>{% endfor %}
-    </tbody></table></div>
-    {% else %}<p>Belum ada proses.</p>{% endif %}
+    <h2>Perangkat yang masuk</h2>
+    <ul class="rows">
+      {% for d in devices %}
+      <li><div><b>{{ d.name }}</b>{% if d.current %} (perangkat ini){% endif %}<br><span class="meta">Masuk {{ d.created_at | moment }} · terakhir dipakai {{ d.last_seen | moment }}</span></div>
+      {% if not d.current %}<form method="post" action="/settings/devices/{{ d.id }}/end"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Keluarkan</button></form>{% endif %}</li>
+      {% endfor %}
+    </ul>
   </section>
 </main>
 {% endblock %}

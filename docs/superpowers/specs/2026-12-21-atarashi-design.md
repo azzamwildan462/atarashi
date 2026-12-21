@@ -21,9 +21,11 @@ Contoh kategori:
 - API yang nanti bisa dipakai aplikasi Android.
 - Notifikasi Telegram **[usul]**.
 
+- Banyak akun, diputuskan 21 Desember 2026: satu superadmin, akun lain dibuat olehnya, kategori terpisah per akun, dan satu akun bisa masuk di banyak perangkat.
+
 ### Tidak termasuk
 - LLM, ringkasan AI, dan API AI berbayar.
-- Banyak pengguna.
+- Pendaftaran akun terbuka dan berbagi kategori antar-akun.
 - Mengunduh atau menyimpan PDF; cukup tautannya.
 - Aplikasi Android itu sendiri. Rancangan ini hanya menyiapkan API-nya.
 
@@ -208,7 +210,10 @@ Urutan menuju Android: web di HP, lalu PWA, lalu aplikasi native jika memang mas
 ## 9. Akses dan keamanan [usul]
 
 - Diakses lewat jaringan rumah, dan dari luar lewat Tailscale. Tidak ada port yang dibuka di router.
-- Login satu pengguna: password di-hash, cookie sesi HttpOnly, perlindungan CSRF, dan pembatasan percobaan login.
+- Login per akun: password di-hash, cookie sesi HttpOnly, perlindungan CSRF, dan pembatasan percobaan login per username.
+- **Terpisah per akun:** kategori, alasan cocok, status baca/simpan, perangkat, dan nanti Telegram serta feedback. **Dipakai bersama:** data paper, unduhan, dan embedding.
+- Milik akun lain dijawab 404. Kueri sumber memuat kata kunci, jadi hanya tampil untuk pemiliknya. Superadmin mengelola akun, tetapi web tidak menampilkan kategori akun lain kepadanya. Pemilik server tetap bisa membaca file database.
+- Maksimal 30 kategori per akun **[usul]**, supaya satu putaran worker selesai tepat waktu.
 - Android memakai token yang bisa dicabut.
 - Token Telegram dan key OpenAlex disimpan di file dengan izin 600, tidak pernah ditampilkan utuh atau ditulis ke log.
 - Judul dan abstrak dari luar selalu di-escape sebelum ditampilkan.
@@ -217,7 +222,7 @@ Urutan menuju Android: web di HP, lalu PWA, lalu aplikasi native jika memang mas
 
 | Tabel | Isi |
 |---|---|
-| `papers` | judul, abstrak, tanggal, tautan, DOI, ID arXiv, ID OpenAlex, dibaca/disimpan |
+| `papers` | judul, abstrak, tanggal, tautan, DOI, ID arXiv, ID OpenAlex |
 | `authors`, `institutions`, `paper_authors` | penulis dan afiliasi per paper |
 | `embeddings` | vektor 384 dimensi float16, versi model |
 | `categories`, `category_rules` | kategori dan filternya |
@@ -225,6 +230,8 @@ Urutan menuju Android: web di HP, lalu PWA, lalu aplikasi native jika memang mas
 | `notifications` | antrean dan status kirim, unik per paper + kategori + saluran |
 | `source_state`, `runs` | titik terakhir per sumber dan riwayat proses |
 | `jobs` | antrean permintaan dari web beserta hasilnya |
+| `users`, `sessions` | akun beserta perannya, dan satu sesi per perangkat |
+| `paper_states` | dibaca/disimpan per akun |
 | `settings`, `api_tokens` | pengaturan nonrahasia dan hash token |
 
 Paper yang tidak cocok kategori mana pun dihapus setelah 90 hari. Yang cocok disimpan selamanya. Backup SQLite harian, tujuh salinan terakhir.

@@ -1,7 +1,7 @@
 import sqlite3
 
 from atarashi.db import backup
-from atarashi.store import list_papers, upsert_paper
+from atarashi.store import upsert_paper
 
 
 def test_backup_is_complete_and_keeps_seven(conn, paper, data_dir):
@@ -11,5 +11,5 @@ def test_backup_is_complete_and_keeps_seven(conn, paper, data_dir):
     files = sorted(p.name for p in (data_dir / "backup").iterdir())
     assert len(files) == 7 and files[0] == "atarashi-2026-12-03.db"
     copy = sqlite3.connect(last)
-    assert copy.execute("SELECT count(*) FROM papers").fetchone()[0] == len(list_papers(conn)[0])
+    assert copy.execute("SELECT count(*) FROM papers").fetchone()[0] == 1
     copy.close()

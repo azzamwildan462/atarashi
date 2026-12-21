@@ -91,11 +91,11 @@ def test_bad_cursor_is_422(client):
     assert client.get("/api/v1/papers", params={"cursor": "x"}).status_code == 422
 
 
-def test_paper_state(client, conn, paper):
-    pid, _ = upsert_paper(conn, paper)
+def test_paper_state(client, conn, make_papers):
+    [pid] = make_papers(1)
     r = client.patch(f"/api/v1/papers/{pid}/state", json={"saved": True})
     assert r.status_code == 200 and r.json()["saved"] is True
-    assert list_papers(conn, state="saved")[0][0]["read"] is False
+    assert list_papers(conn, 1, state="saved")[0][0]["read"] is False
 
 
 def test_run_now(client, data_dir):
@@ -103,7 +103,8 @@ def test_run_now(client, data_dir):
     assert r.status_code == 202 and (data_dir / "trigger").exists()
 
 
-def test_status_reports_last_success_and_error(client, conn):
+def test_status_reports_last_success_and_error(client, conn, category):
+    save_category(conn, category)
     mark_source_ok(conn, "cat:cs.RO", "2020-01-01T00:00:00Z")
     mark_source_failed(conn, "cat:cs.RO", "2020-01-01T01:00:00Z", "putus")
     s = client.get("/api/v1/status").json()

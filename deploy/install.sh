@@ -18,8 +18,8 @@ for unit in service timer path; do
 done
 systemctl daemon-reload
 
-if ! docker compose run --rm -T web has-password </dev/null; then
-  docker compose run --rm web set-password
+if ! docker compose run --rm -T web has-superadmin </dev/null; then
+  docker compose run --rm web create-superadmin
 fi
 docker compose up -d web
 systemctl enable --now atarashi-worker.timer atarashi-worker.path

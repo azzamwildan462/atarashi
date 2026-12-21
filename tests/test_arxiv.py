@@ -6,8 +6,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from atarashi.arxiv import ArxivClient, SourceError, build_queries, parse_feed
+from atarashi.arxiv import ArxivClient, SourceError, parse_feed
 from atarashi.models import Keyword
+from atarashi.queries import build_queries
 
 FIX = Path(__file__).parent / "fixtures"
 PAGE = (FIX / "arxiv_page.xml").read_bytes()

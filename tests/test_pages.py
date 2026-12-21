@@ -37,8 +37,8 @@ def test_pages_redirect_to_login(anon, path):
 
 
 def test_wrong_password_shows_message_on_page(anon):
-    r = anon.post("/login", data={"password": "salah-sekali"})
-    assert r.status_code == 401 and "Password salah" in r.text and "<form" in r.text
+    r = anon.post("/login", data={"username": "admin", "password": "salah-sekali"})
+    assert r.status_code == 401 and "Username atau password salah" in r.text and "<form" in r.text
 
 
 def test_empty_home_invites_first_category(client):
@@ -106,7 +106,7 @@ def test_missing_category_is_404(client):
 def test_unread_counts_per_category(client, conn, add_paper):
     first = add_paper()
     add_paper(arxiv_id="2612.00002")
-    set_state(conn, first, read=True)
+    set_state(conn, 1, first, read=True)
     html = client.get("/").text
     link = re.search(rf'<a[^>]*href="/c/{add_paper.category_id}".*?</a>', html, re.S).group(0)
     assert ">1<" in link
@@ -116,13 +116,13 @@ def test_buttons_change_state(client, conn, add_paper):
     pid = add_paper()
     r = client.post(f"/papers/{pid}/state", data={"saved": "1"})
     assert r.status_code == 200 and "Tersimpan" in r.text
-    assert list_papers(conn, state="saved")[0][0]["id"] == pid
+    assert list_papers(conn, 1, state="saved")[0][0]["id"] == pid
 
 
 def test_mark_all_read(client, conn, add_paper):
     add_paper()
     client.post("/read-all", data={"category_id": str(add_paper.category_id), "up_to": "999"})
-    assert list_papers(conn, state="unread")[0] == []
+    assert list_papers(conn, 1, state="unread")[0] == []
 
 
 def test_load_more_returns_fragment(client, add_paper):
@@ -154,7 +154,7 @@ def test_change_password(client):
     assert bad.status_code == 422 and "Password lama salah" in bad.text
     r = client.post("/settings/password", data={"csrf": csrf, "old": PASSWORD, "new": new})
     assert (r.status_code, r.headers["location"]) == (303, "/login")
-    assert client.post("/login", data={"password": new}).status_code == 303
+    assert client.post("/login", data={"username": "admin", "password": new}).status_code == 303
 
 
 def test_run_now_button(client, data_dir):
@@ -182,7 +182,7 @@ def test_mark_all_read_respects_search(client, conn, add_paper):
     other = add_paper(arxiv_id="2612.00002")
     url = f"/c/{add_paper.category_id}?q=drone&state=unread"
     r = client.post("/read-all", data=hidden(client.get(url).text, "/read-all"))
-    assert [p["id"] for p in list_papers(conn, state="unread")[0]] == [other] and drone != other
+    assert [p["id"] for p in list_papers(conn, 1, state="unread")[0]] == [other] and drone != other
     assert "q=drone" in r.headers["location"]
 
 
@@ -191,7 +191,7 @@ def test_mark_all_read_spares_papers_that_arrive_later(client, conn, add_paper):
     values = hidden(client.get("/").text, "/read-all")
     late = add_paper(arxiv_id="2612.00002")
     client.post("/read-all", data=values)
-    assert [p["id"] for p in list_papers(conn, state="unread")[0]] == [late]
+    assert [p["id"] for p in list_papers(conn, 1, state="unread")[0]] == [late]
 
 
 def test_last_check_shown_while_next_run_is_active(client, conn, add_paper):

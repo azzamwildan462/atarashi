@@ -8,9 +8,15 @@ from atarashi.store import save_category, set_match, set_state, upsert_paper
 from atarashi.models import MatchResult
 
 
+PASSWORD = "rahasia-panjang"
+
+
 @pytest.fixture
 def conn(tmp_path):
+    from atarashi.auth import create_user
+
     c = connect(tmp_path / "atarashi.db")
+    create_user(c, "admin", PASSWORD, role="superadmin")  # selalu id 1
     yield c
     c.close()
 
@@ -34,6 +40,7 @@ def paper():
 def category():
     return Category(
         id=None,
+        user_id=1,
         name="Motion Planning",
         description="",
         keywords=(Keyword("motion planning", 3),),
@@ -43,13 +50,15 @@ def category():
 
 
 @pytest.fixture
-def make_papers(conn, paper):
+def make_papers(conn, paper, category):
+    """Paper yang cocok dengan sebuah kategori milik akun 1."""
     def make(n, same_published=False):
-        ids = []
+        ids, cid = [], save_category(conn, replace(category, name="Semua"))
         for i in range(n):
             published = paper.published if same_published else f"2026-11-{i % 28 + 1:02d}T00:00:00Z"
             p = replace(paper, arxiv_id=f"2611.{i:05d}", published=published)
             ids.append(upsert_paper(conn, p)[0])
+            set_match(conn, ids[-1], cid, MatchResult(100, ()))
         return ids
 
     return make
@@ -58,13 +67,11 @@ def make_papers(conn, paper):
 @pytest.fixture
 def old_papers(conn, make_papers, category):
     matched, saved, plain = make_papers(3)
+    conn.execute("DELETE FROM matches")
     set_match(conn, matched, save_category(conn, category), MatchResult(100, ("x",)))
-    set_state(conn, saved, saved=True)
+    set_state(conn, 1, saved, saved=True)
     conn.execute("UPDATE papers SET first_seen = strftime('%Y-%m-%dT%H:%M:%SZ','now','-91 days')")
     return matched, saved, plain
-
-
-PASSWORD = "rahasia-panjang"
 
 
 @pytest.fixture
@@ -74,11 +81,9 @@ def data_dir(tmp_path):
 
 @pytest.fixture
 def app(conn, data_dir):
-    from atarashi.auth import set_password
     from atarashi.config import Config
     from atarashi.web.app import create_app
 
-    set_password(conn, PASSWORD)
     return create_app(Config(data_dir=data_dir))
 
 
@@ -89,11 +94,16 @@ def anon(app):
     return TestClient(app, follow_redirects=False)
 
 
-@pytest.fixture
-def client(app, conn):
+def login(app, conn, username, password=PASSWORD, agent="test"):
+    """Klien baru, seperti satu perangkat, yang sudah masuk sebagai `username`."""
     from fastapi.testclient import TestClient
 
-    c = TestClient(app, follow_redirects=False)
-    assert c.post("/login", data={"password": PASSWORD}).status_code == 303
-    c.headers["X-CSRF-Token"] = conn.execute("SELECT csrf FROM sessions").fetchone()[0]
+    c = TestClient(app, follow_redirects=False, headers={"User-Agent": agent})
+    assert c.post("/login", data={"username": username, "password": password}).status_code == 303
+    c.headers["X-CSRF-Token"] = conn.execute("SELECT csrf FROM sessions ORDER BY id DESC").fetchone()[0]
     return c
+
+
+@pytest.fixture
+def client(app, conn):
+    return login(app, conn, "admin")

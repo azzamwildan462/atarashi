@@ -1,0 +1,54 @@
+import sqlite3
+from pathlib import Path
+
+from atarashi.auth import authenticate, hash_password
+from atarashi.db import connect
+from atarashi.store import list_categories, list_papers
+
+V1 = (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text()
+
+
+def test_single_user_database_becomes_superadmin_account(tmp_path):
+    path = tmp_path / "a.db"
+    old = sqlite3.connect(path)
+    old.executescript(V1)
+    old.execute("INSERT INTO settings VALUES ('password', ?)", (hash_password("rahasia-panjang"),))
+    old.executescript("""
+      INSERT INTO papers VALUES (7,'2612.00001','Judul','Abstrak','["A"]','2026-12-18T00:00:00Z',
+        '2026-12-18T00:00:00Z','["cs.RO"]','https://arxiv.org/abs/2612.00001',NULL,'2026-12-18T00:00:00Z',1,1);
+      INSERT INTO categories VALUES (3,'Motion','',50,1);
+      INSERT INTO category_rules VALUES (1,3,'keyword','motion planning',3);
+      INSERT INTO matches VALUES (7,3,100,'["motion planning"]');
+      INSERT INTO sessions VALUES ('x','y','2030-01-01T00:00:00Z');
+      PRAGMA user_version = 1;
+    """)
+    old.close()
+
+    conn = connect(path)
+    user = authenticate(conn, "admin", "rahasia-panjang")
+    assert conn.execute("SELECT role FROM users WHERE id = ?", (user,)).fetchone()[0] == "superadmin"
+    [category] = list_categories(conn, user_id=user)
+    assert (category.id, category.keywords[0].text) == (3, "motion planning")
+    [paper] = list_papers(conn, user, state="saved", q="judul")[0]
+    assert (paper["read"], paper["matches"][0]["score"]) == (True, 100)
+    assert conn.execute("SELECT count(*) FROM settings WHERE key = 'password'").fetchone()[0] == 0
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    conn.execute("DELETE FROM users")
+    assert conn.execute("SELECT count(*) FROM category_rules").fetchone()[0] == 0  # FK tetap aktif
+    conn.close()
+    connect(path).close()  # migrasi tidak dijalankan dua kali
+
+
+def test_fresh_and_migrated_schema_are_the_same(tmp_path):
+    old = sqlite3.connect(tmp_path / "old.db")
+    old.executescript(V1 + "PRAGMA user_version = 1;")
+    old.close()
+
+    def shape(path):
+        c = connect(path)
+        tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
+        return {t: ([tuple(r)[1:] for r in c.execute(f"PRAGMA table_info({t})")],
+                    sorted(tuple(r)[2:] for r in c.execute(f"PRAGMA foreign_key_list({t})")))
+                for t in tables}
+
+    assert shape(tmp_path / "old.db") == shape(tmp_path / "new.db")

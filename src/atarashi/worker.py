@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import store
-from .arxiv import SourceError, build_queries
+from .arxiv import SourceError
 from .db import transaction
 from .matching import match
+from .queries import build_queries
 from .store import iso
 
 INTERVAL = timedelta(minutes=55)
@@ -79,7 +80,7 @@ class _Run:
         if category is None:
             return []
         errors = []
-        if category.active:
+        if category in store.list_categories(self.conn, active_only=True):
             # Kueri yang sudah pernah sukses punya paper 30 hari terakhir di database lokal.
             unseen = [q for q in build_queries([category]) if not self._state(q).get("watermark")]
             errors = self._fetch(unseen)

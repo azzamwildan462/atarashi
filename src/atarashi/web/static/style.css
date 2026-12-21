@@ -84,3 +84,10 @@ th, td { text-align: left; padding: .4rem .6rem .4rem 0; border-bottom: 1px soli
   .filters input { flex-basis: 100%; }
   .filters select { flex: 1; }
 }
+
+.rows { list-style: none; padding: 0; margin: 1rem 0; }
+.rows li { display: flex; justify-content: space-between; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.rows form { margin: 0; }
+.account details[open] { flex-basis: 100%; }
+.account details form { margin-top: 1rem; }
+.account details[open] summary { display: inline-flex; }

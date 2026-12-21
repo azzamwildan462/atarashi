@@ -10,7 +10,7 @@
       {% endfor %}
       <a class="add" href="/categories/new">+ Kategori</a>
     </nav>
-    <p class="meta">Cek terakhir: {{ (status.last_run.finished_at if status.last_run else none) | moment }}</p>
+    <p class="meta">Cek terakhir: {{ status.last_check | moment }}</p>
   </aside>
   <main>
     {% if status.stale %}<p class="notice bad" role="alert">Sumber bermasalah: ada yang belum berhasil dicek lebih dari 24 jam. <a href="/settings">Lihat detail</a></p>{% endif %}

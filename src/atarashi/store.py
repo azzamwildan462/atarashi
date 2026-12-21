@@ -7,8 +7,10 @@ from datetime import UTC, datetime, timedelta
 from . import taxonomy
 from .db import transaction
 from .models import Category, Keyword, MatchResult, Paper
+from .queries import build_queries
 
 STALE_JOB = timedelta(minutes=30)
+MAX_CATEGORIES = 30  # per akun, supaya satu putaran worker tetap selesai dalam 30 menit
 _PAPER_COLUMNS = (
     "arxiv_id", "title", "abstract", "authors", "published", "updated", "categories", "url", "doi",
 )
@@ -67,19 +69,25 @@ def iter_papers(conn: sqlite3.Connection, batch: int = 200):
         last = rows[-1]["id"]
 
 
-def set_state(conn, paper_id: int, *, read: bool | None = None, saved: bool | None = None) -> None:
+def set_state(
+    conn, user_id: int, paper_id: int, *, read: bool | None = None, saved: bool | None = None
+) -> None:
     conn.execute(
-        "UPDATE papers SET read = COALESCE(?, read), saved = COALESCE(?, saved) WHERE id = ?",
-        (read, saved, paper_id),
+        "INSERT INTO paper_states VALUES (?1, ?2, COALESCE(?3, 0), COALESCE(?4, 0))"
+        " ON CONFLICT DO UPDATE SET read = COALESCE(?3, read), saved = COALESCE(?4, saved)",
+        (user_id, paper_id, read, saved),
     )
 
 
-def mark_all_read(conn, category_id: int | None, state: str, q: str, up_to: int) -> None:
+def mark_all_read(
+    conn, user_id: int, category_id: int | None, state: str, q: str, up_to: int
+) -> None:
     """Tandai dibaca semua paper pada daftar yang sama, sampai id `up_to`."""
-    where, args = _paper_filter(category_id, state, q, matched_only=True)
+    source, args = _paper_filter(user_id, category_id, state, q)
     conn.execute(
-        f"UPDATE papers SET read = 1 WHERE id IN (SELECT p.id FROM papers p WHERE {where} AND p.id <= ?)",
-        (*args, up_to),
+        f"INSERT INTO paper_states SELECT ?, p.id, 1, 0 {source} AND p.id <= ?"
+        " ON CONFLICT DO UPDATE SET read = 1",
+        (user_id, *args, up_to),
     )
 
 
@@ -87,53 +95,67 @@ def newest_paper_id(conn) -> int:
     return conn.execute("SELECT COALESCE(max(id), 0) FROM papers").fetchone()[0]
 
 
-def get_paper(conn, paper_id: int) -> dict | None:
-    rows = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchall()
-    return _paper_dicts(conn, rows)[0] if rows else None
+_OWN_MATCH = (
+    "SELECT m.paper_id FROM matches m JOIN categories c ON c.id = m.category_id WHERE c.user_id = ?"
+)
+_STATE_COLUMNS = "p.*, COALESCE(s.read, 0) AS read, COALESCE(s.saved, 0) AS saved"
 
 
-def _paper_filter(category_id, state: str, q: str, matched_only: bool) -> tuple[str, list]:
-    where, args = ["1"], []
-    if category_id is not None:
-        where.append("p.id IN (SELECT paper_id FROM matches WHERE category_id = ?)")
-        args.append(category_id)
-    elif matched_only and state != "saved":
-        where.append("p.id IN (SELECT paper_id FROM matches)")
+def _paper_filter(user_id: int, category_id, state: str, q: str) -> tuple[str, list]:
+    """FROM dan WHERE untuk paper yang boleh dilihat akun ini."""
+    where, args = [], [user_id]
+    if state != "saved" or category_id is not None:
+        own, own_args = _OWN_MATCH, [user_id]
+        if category_id is not None:
+            own, own_args = own + " AND c.id = ?", [user_id, category_id]
+        where.append(f"p.id IN ({own})")
+        args += own_args
     if state == "unread":
-        where.append("p.read = 0")
+        where.append("COALESCE(s.read, 0) = 0")
     elif state == "saved":
-        where.append("p.saved = 1")
+        where.append("s.saved = 1")
     elif state != "all":
         raise ValueError(f"state tidak dikenal: {state}")
     words = re.findall(r"\w+", q)
     if words:
         where.append("p.id IN (SELECT rowid FROM papers_fts WHERE papers_fts MATCH ?)")
         args.append(" ".join(f'"{w}"' for w in words) + "*")
-    return " AND ".join(where), args
+    joined = "FROM papers p LEFT JOIN paper_states s ON s.paper_id = p.id AND s.user_id = ?"
+    return f"{joined} WHERE {' AND '.join(where)}", args
+
+
+def get_paper(conn, user_id: int, paper_id: int) -> dict | None:
+    """Paper yang cocok dengan kategori akun ini atau disimpannya."""
+    rows = conn.execute(
+        f"SELECT {_STATE_COLUMNS} FROM papers p"
+        " LEFT JOIN paper_states s ON s.paper_id = p.id AND s.user_id = ?"
+        f" WHERE p.id = ? AND (s.saved = 1 OR p.id IN ({_OWN_MATCH}))",
+        (user_id, paper_id, user_id),
+    ).fetchall()
+    return _paper_dicts(conn, user_id, rows)[0] if rows else None
 
 
 def list_papers(
-    conn, category_id: int | None = None, state: str = "all", q: str = "",
-    cursor: str | None = None, limit: int = 30, matched_only: bool = False,
+    conn, user_id: int, category_id: int | None = None, state: str = "all", q: str = "",
+    cursor: str | None = None, limit: int = 30,
 ) -> tuple[list[dict], str | None]:
-    where, args = _paper_filter(category_id, state, q, matched_only)
+    source, args = _paper_filter(user_id, category_id, state, q)
     if cursor is not None:
         published, sep, last_id = cursor.rpartition("|")
         if not sep or not last_id.isascii() or not last_id.isdigit():
             raise ValueError("cursor tidak valid")
-        where += " AND (p.published, p.id) < (?, ?)"
+        source += " AND (p.published, p.id) < (?, ?)"
         args += [published, min(int(last_id), 2**63 - 1)]
     rows = conn.execute(
-        f"SELECT p.* FROM papers p WHERE {where}"
-        " ORDER BY p.published DESC, p.id DESC LIMIT ?",
+        f"SELECT {_STATE_COLUMNS} {source} ORDER BY p.published DESC, p.id DESC LIMIT ?",
         (*args, limit + 1),
     ).fetchall()
     more, rows = len(rows) > limit, rows[:limit]
     next_cursor = f"{rows[-1]['published']}|{rows[-1]['id']}" if more else None
-    return _paper_dicts(conn, rows), next_cursor
+    return _paper_dicts(conn, user_id, rows), next_cursor
 
 
-def _paper_dicts(conn, rows) -> list[dict]:
+def _paper_dicts(conn, user_id: int, rows) -> list[dict]:
     papers = []
     for r in rows:
         d = dict(r)
@@ -146,8 +168,8 @@ def _paper_dicts(conn, rows) -> list[dict]:
     marks = ", ".join("?" * len(by_id))
     for m in conn.execute(
         "SELECT m.*, c.name FROM matches m JOIN categories c ON c.id = m.category_id"
-        f" WHERE m.paper_id IN ({marks}) ORDER BY m.score DESC, c.name",
-        tuple(by_id),
+        f" WHERE c.user_id = ? AND m.paper_id IN ({marks}) ORDER BY m.score DESC, c.name",
+        (user_id, *by_id),
     ):
         by_id[m["paper_id"]]["matches"].append({
             "category_id": m["category_id"], "name": m["name"],
@@ -158,7 +180,8 @@ def _paper_dicts(conn, rows) -> list[dict]:
 
 def purge_unmatched(conn, days: int = 90) -> int:
     return conn.execute(
-        "DELETE FROM papers WHERE saved = 0 AND first_seen < ?"
+        "DELETE FROM papers WHERE first_seen < ?"
+        " AND id NOT IN (SELECT paper_id FROM paper_states WHERE saved = 1)"
         " AND id NOT IN (SELECT paper_id FROM matches)",
         (iso(datetime.now(UTC) - timedelta(days=days)),),
     ).rowcount
@@ -202,15 +225,20 @@ def save_category(conn, c: Category) -> int:
     try:
         with transaction(conn):
             if c.id is None:
+                count = conn.execute(
+                    "SELECT count(*) FROM categories WHERE user_id = ?", (c.user_id,)
+                ).fetchone()[0]
+                if count >= MAX_CATEGORIES:
+                    raise InvalidCategory("name", f"Maksimal {MAX_CATEGORIES} kategori per akun")
                 cid = conn.execute(
-                    "INSERT INTO categories (name, description, threshold, active)"
-                    " VALUES (?, ?, ?, ?)", values,
+                    "INSERT INTO categories (name, description, threshold, active, user_id)"
+                    " VALUES (?, ?, ?, ?, ?)", (*values, c.user_id),
                 ).lastrowid
             else:
                 cid = c.id
                 conn.execute(
                     "UPDATE categories SET name = ?, description = ?, threshold = ?, active = ?"
-                    " WHERE id = ?", (*values, cid),
+                    " WHERE id = ? AND user_id = ?", (*values, cid, c.user_id),
                 )
                 conn.execute("DELETE FROM category_rules WHERE category_id = ?", (cid,))
             rules = [("keyword", k.text, k.weight) for k in c.keywords]
@@ -227,7 +255,10 @@ def save_category(conn, c: Category) -> int:
         raise
 
 
-def list_categories(conn, active_only: bool = False) -> list[Category]:
+def list_categories(
+    conn, user_id: int | None = None, active_only: bool = False
+) -> list[Category]:
+    """Kategori satu akun, atau semua akun untuk worker jika `user_id` kosong."""
     rules: dict[int, list] = {}
     for r in conn.execute("SELECT * FROM category_rules ORDER BY id"):
         rules.setdefault(r["category_id"], []).append(r)
@@ -237,19 +268,23 @@ def list_categories(conn, active_only: bool = False) -> list[Category]:
 
     return [
         Category(
-            id=c["id"], name=c["name"], description=c["description"],
+            id=c["id"], user_id=c["user_id"], name=c["name"], description=c["description"],
             keywords=tuple(Keyword(r["value"], r["weight"]) for r in values(c["id"], "keyword")),
             excluded=tuple(r["value"] for r in values(c["id"], "excluded")),
             arxiv_fields=tuple(r["value"] for r in values(c["id"], "arxiv_field")),
             threshold=c["threshold"], active=bool(c["active"]),
         )
-        for c in conn.execute("SELECT * FROM categories ORDER BY name COLLATE NOCASE")
-        if c["active"] or not active_only
+        for c in conn.execute(
+            "SELECT c.* FROM categories c JOIN users u ON u.id = c.user_id"
+            " WHERE (?1 IS NULL OR c.user_id = ?1) AND (NOT ?2 OR (c.active AND u.active))"
+            " ORDER BY c.name, c.id",
+            (user_id, active_only),
+        )
     ]
 
 
-def get_category(conn, id: int) -> Category | None:
-    return next((c for c in list_categories(conn) if c.id == id), None)
+def get_category(conn, id: int, user_id: int | None = None) -> Category | None:
+    return next((c for c in list_categories(conn, user_id) if c.id == id), None)
 
 
 def delete_category(conn, id: int) -> None:
@@ -310,8 +345,14 @@ def finish_job(conn, id: int, error: str | None = None) -> None:
     )
 
 
-def get_job(conn, id: int) -> dict | None:
-    row = conn.execute("SELECT * FROM jobs WHERE id = ?", (id,)).fetchone()
+_OWN_JOB = "(category_id IS NULL OR category_id IN (SELECT id FROM categories WHERE user_id = ?))"
+
+
+def get_job(conn, id: int, user_id: int | None = None) -> dict | None:
+    """Satu pekerjaan; dengan `user_id`, hanya pengecekan umum atau kategori akun itu."""
+    row = conn.execute(
+        f"SELECT * FROM jobs WHERE id = ? AND (? IS NULL OR {_OWN_JOB})", (id, user_id, user_id)
+    ).fetchone()
     return dict(row) if row else None
 
 
@@ -361,26 +402,41 @@ def list_runs(conn, limit: int = 50) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,))]
 
 
-def status(conn) -> dict:
-    """Keadaan sumber; `stale` berarti ada sumber tanpa sukses selama lebih dari 24 jam."""
+def _stale(source: dict) -> bool:
     cutoff = iso(datetime.now(UTC) - timedelta(hours=24))
-    sources = source_states(conn)
+    return (source["last_success"] or source["failing_since"]) < cutoff
+
+
+def status(conn, user_id: int) -> dict:
+    """Keadaan untuk satu akun; `stale` berarti sumbernya tanpa sukses lebih dari 24 jam."""
+    # Kueri memuat kata kunci, jadi kueri akun lain tidak boleh ikut tampil.
+    queries = set(build_queries(list_categories(conn, user_id, active_only=True)))
+    sources = [s for s in source_states(conn) if s["query"] in queries]
     last = conn.execute(
         "SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1"
     ).fetchone()
     return {
-        "last_run": dict(last) if last else None,
+        "last_check": last["finished_at"] if last else None,
         "sources": sources,
-        "stale": any((s["last_success"] or s["failing_since"]) < cutoff for s in sources),
+        "stale": any(map(_stale, sources)),
         "pending_jobs": conn.execute(
-            "SELECT count(*) FROM jobs WHERE status IN ('queued', 'running')"
+            f"SELECT count(*) FROM jobs WHERE status IN ('queued', 'running') AND {_OWN_JOB}",
+            (user_id,),
         ).fetchone()[0],
     }
 
 
-def unread_counts(conn) -> tuple[int, dict[int, int]]:
+def stale_source_count(conn) -> int:
+    return sum(map(_stale, source_states(conn)))
+
+
+def unread_counts(conn, user_id: int) -> tuple[int, dict[int, int]]:
     """Jumlah paper belum dibaca: total tanpa dobel, dan per kategori."""
-    unread = "FROM matches m JOIN papers p ON p.id = m.paper_id WHERE p.read = 0"
-    total = conn.execute(f"SELECT count(DISTINCT m.paper_id) {unread}").fetchone()[0]
-    rows = conn.execute(f"SELECT m.category_id, count(*) {unread} GROUP BY m.category_id")
+    unread = (
+        "FROM matches m JOIN categories c ON c.id = m.category_id"
+        " LEFT JOIN paper_states s ON s.paper_id = m.paper_id AND s.user_id = c.user_id"
+        " WHERE c.user_id = ? AND COALESCE(s.read, 0) = 0"
+    )
+    total = conn.execute(f"SELECT count(DISTINCT m.paper_id) {unread}", (user_id,)).fetchone()[0]
+    rows = conn.execute(f"SELECT m.category_id, count(*) {unread} GROUP BY 1", (user_id,))
     return total, {r[0]: r[1] for r in rows}

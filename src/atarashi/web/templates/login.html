@@ -5,7 +5,8 @@
   <h1>Atarashi</h1>
   <form method="post" action="/login" class="stack">
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-    <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <label>Username <input name="username" value="{{ username }}" autocomplete="username" autocapitalize="off" maxlength="100" required autofocus></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
     <button class="primary">Masuk</button>
   </form>
 </main>

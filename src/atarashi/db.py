@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from importlib.resources import files
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -12,9 +12,11 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA cache_size = -4000")
+    # Migrasi membangun ulang tabel, jadi foreign key baru diaktifkan sesudahnya.
+    conn.execute("PRAGMA foreign_keys = OFF")
     _migrate(conn)
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -41,8 +43,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         version = _version(conn)
         if version > SCHEMA_VERSION:
             raise RuntimeError(f"Database versi {version} lebih baru daripada program ini")
-        if version == 0:
-            for statement in _statements(files("atarashi").joinpath("schema.sql").read_text()):
+        scripts = ["schema.sql"]
+        if version > 0:
+            scripts = [f"migrate_{v}.sql" for v in range(version + 1, SCHEMA_VERSION + 1)]
+        for script in scripts:
+            for statement in _statements(files("atarashi").joinpath(script).read_text()):
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

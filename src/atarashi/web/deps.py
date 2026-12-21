@@ -34,6 +34,7 @@ def current_session(request: Request, conn: Conn) -> Session:
     session = find_session(conn, request.cookies.get(COOKIE))
     if session is None:
         raise HTTPException(401, "Belum masuk")
+    request.state.session = session
     return session
 
 
@@ -50,8 +51,17 @@ async def require_csrf(request: Request, session: CurrentSession) -> None:
         raise HTTPException(403, "Token CSRF tidak valid")
 
 
+def require_superadmin(session: CurrentSession) -> None:
+    if not session.is_superadmin:
+        raise HTTPException(403, "Khusus superadmin")
+
+
+def wake_worker(config: Config) -> None:
+    config.trigger_path.touch()
+
+
 def request_work(conn, config: Config, kind: str, category_id: int | None = None) -> int:
     """Antrekan pekerjaan dan bangunkan worker lewat file pemicu yang dipantau systemd."""
     job_id = enqueue(conn, kind, category_id)
-    config.trigger_path.touch()
+    wake_worker(config)
     return job_id

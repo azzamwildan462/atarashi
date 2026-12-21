@@ -18,9 +18,9 @@ def test_upsert_same_paper_once(conn, paper):
 
 def test_upsert_keeps_user_state(conn, paper):
     pid, _ = upsert_paper(conn, paper)
-    set_state(conn, pid, saved=True)
+    set_state(conn, 1, pid, saved=True)
     upsert_paper(conn, replace(paper, title="Baru"))
-    assert list_papers(conn, state="saved")[0][0]["id"] == pid
+    assert list_papers(conn, 1, state="saved")[0][0]["id"] == pid
 
 
 def test_category_roundtrip_and_update(conn, category):
@@ -57,7 +57,7 @@ def test_paging_has_no_gap_or_repeat(conn, make_papers):
     make_papers(65, same_published=True)
     seen, cur = [], None
     while True:
-        rows, cur = list_papers(conn, cursor=cur)
+        rows, cur = list_papers(conn, 1, cursor=cur)
         seen += [r["id"] for r in rows]
         if cur is None:
             break
@@ -66,20 +66,20 @@ def test_paging_has_no_gap_or_repeat(conn, make_papers):
 
 def test_bad_cursor_is_value_error(conn):
     with pytest.raises(ValueError):
-        list_papers(conn, cursor="ngawur")
+        list_papers(conn, 1, cursor="ngawur")
 
 
-def test_search_accepts_fts_syntax_as_text(conn, paper):
-    upsert_paper(conn, paper)
-    assert list_papers(conn, q='"unclosed AND (')[0] == []
-    assert len(list_papers(conn, q="motion pla")[0]) == 1
+def test_search_accepts_fts_syntax_as_text(conn, make_papers):
+    make_papers(1)
+    assert list_papers(conn, 1, q='"unclosed AND (')[0] == []
+    assert len(list_papers(conn, 1, q="motion pla")[0]) == 1
 
 
-def test_search_follows_title_update(conn, paper):
-    upsert_paper(conn, paper)
-    upsert_paper(conn, replace(paper, title="Quadruped"))
-    assert len(list_papers(conn, q="quadruped")[0]) == 1
-    assert list_papers(conn, q="arms")[0] == []
+def test_search_follows_title_update(conn, paper, make_papers):
+    make_papers(1)
+    upsert_paper(conn, replace(paper, arxiv_id="2611.00000", title="Quadruped"))
+    assert len(list_papers(conn, 1, q="quadruped")[0]) == 1
+    assert list_papers(conn, 1, q="arms")[0] == []
 
 
 def test_list_filters_by_category_and_read_state(conn, paper, category):
@@ -87,16 +87,16 @@ def test_list_filters_by_category_and_read_state(conn, paper, category):
     upsert_paper(conn, replace(paper, arxiv_id="2612.00002"))
     cid = save_category(conn, category)
     set_match(conn, pid, cid, MatchResult(87, ("motion planning",)))
-    rows, _ = list_papers(conn, category_id=cid, state="unread")
+    rows, _ = list_papers(conn, 1, category_id=cid, state="unread")
     assert [r["id"] for r in rows] == [pid]
     assert rows[0]["matches"] == [
         {"category_id": cid, "name": "Motion Planning", "score": 87, "matched": ["motion planning"]}
     ]
-    assert [r["id"] for r in list_papers(conn, matched_only=True)[0]] == [pid]
-    set_state(conn, pid, read=True)
-    assert list_papers(conn, category_id=cid, state="unread")[0] == []
+    assert [r["id"] for r in list_papers(conn, 1)[0]] == [pid]
+    set_state(conn, 1, pid, read=True)
+    assert list_papers(conn, 1, category_id=cid, state="unread")[0] == []
     set_match(conn, pid, cid, None)
-    assert list_papers(conn, category_id=cid)[0] == []
+    assert list_papers(conn, 1, category_id=cid)[0] == []
 
 
 def test_delete_category_removes_matches(conn, paper, category):
@@ -105,7 +105,7 @@ def test_delete_category_removes_matches(conn, paper, category):
     set_match(conn, pid, cid, MatchResult(100, ()))
     delete_category(conn, cid)
     assert get_category(conn, cid) is None
-    assert list_papers(conn, matched_only=True)[0] == []
+    assert list_papers(conn, 1)[0] == []
 
 
 def test_purge_keeps_matched_and_saved(conn, old_papers):
