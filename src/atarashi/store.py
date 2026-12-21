@@ -32,7 +32,10 @@ def now_iso() -> str:
 
 # --- paper ---------------------------------------------------------------
 
-def upsert_paper(conn: sqlite3.Connection, p: Paper) -> tuple[int, bool]:
+def upsert_paper(
+    conn: sqlite3.Connection, p: Paper, fresh_at: str | None = None, seen: str | None = None
+) -> tuple[int, bool]:
+    """Simpan paper; `fresh_at` diisi jika ia ditemukan pengecekan rutin, bukan isian awal."""
     values = (
         p.arxiv_id, p.title, p.abstract, json.dumps(p.authors, ensure_ascii=False),
         p.published, p.updated, json.dumps(p.categories), p.url, p.doi,
@@ -43,9 +46,9 @@ def upsert_paper(conn: sqlite3.Connection, p: Paper) -> tuple[int, bool]:
         ).fetchone()
         if old is None:
             cur = conn.execute(
-                f"INSERT INTO papers ({', '.join(_PAPER_COLUMNS)}, first_seen)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (*values, now_iso()),
+                f"INSERT INTO papers ({', '.join(_PAPER_COLUMNS)}, first_seen, fresh_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (*values, seen or now_iso(), fresh_at),
             )
             return cur.lastrowid, True
         if tuple(old)[1:] == values:
@@ -53,6 +56,14 @@ def upsert_paper(conn: sqlite3.Connection, p: Paper) -> tuple[int, bool]:
         assignments = ", ".join(f"{c} = ?" for c in _PAPER_COLUMNS)
         conn.execute(f"UPDATE papers SET {assignments} WHERE id = ?", (*values, old["id"]))
         return old["id"], True
+
+
+def mark_fresh(conn, paper_id: int, moment: str, last_check: str) -> None:
+    """Paper dari isian awal kategori lain tetap baru bagi kueri yang belum pernah melihatnya."""
+    conn.execute(
+        "UPDATE papers SET fresh_at = ? WHERE id = ? AND fresh_at IS NULL AND first_seen > ?",
+        (moment, paper_id, last_check),
+    )
 
 
 def _paper(r: sqlite3.Row) -> tuple[int, Paper]:
@@ -228,7 +239,8 @@ def _cleaned(c: Category) -> Category:
 
 def save_category(conn, c: Category) -> int:
     c = _cleaned(c)
-    values = (c.name.strip(), c.description, c.threshold, c.active, c.semantic, c.notify, now_iso())
+    values = (c.name.strip(), c.description, c.threshold, c.active, c.semantic, c.notify_instant,
+              c.notify, now_iso())
     try:
         with transaction(conn):
             if c.id is None:
@@ -239,13 +251,15 @@ def save_category(conn, c: Category) -> int:
                     raise InvalidCategory("name", f"Maksimal {MAX_CATEGORIES} kategori per akun")
                 cid = conn.execute(
                     "INSERT INTO categories (name, description, threshold, active, semantic,"
-                    " notify_since, user_id) VALUES (?, ?, ?, ?, ?, iif(?, ?, NULL), ?)", (*values, c.user_id),
+                    " notify_instant, notify_since, user_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, iif(?, ?, NULL), ?)", (*values, c.user_id),
                 ).lastrowid
             else:
                 cid = c.id
                 conn.execute(
                     "UPDATE categories SET name = ?, description = ?, threshold = ?, active = ?,"
-                    " semantic = ?, notify_since = iif(?, COALESCE(notify_since, ?), NULL)"
+                    " semantic = ?, notify_instant = ?,"
+                    " notify_since = iif(?, COALESCE(notify_since, ?), NULL)"
                     " WHERE id = ? AND user_id = ?", (*values, cid, c.user_id),
                 )
                 conn.execute("DELETE FROM category_rules WHERE category_id = ?", (cid,))
@@ -281,7 +295,7 @@ def list_categories(
             excluded=tuple(r["value"] for r in values(c["id"], "excluded")),
             arxiv_fields=tuple(r["value"] for r in values(c["id"], "arxiv_field")),
             threshold=c["threshold"], active=bool(c["active"]), semantic=bool(c["semantic"]),
-            notify=c["notify_since"] is not None,
+            notify=c["notify_since"] is not None, notify_instant=bool(c["notify_instant"]),
         )
         for c in conn.execute(
             "SELECT c.* FROM categories c JOIN users u ON u.id = c.user_id"
@@ -403,6 +417,7 @@ def source_states(conn) -> list[dict]:
 
 
 def mark_source_ok(conn, query: str, moment: str) -> None:
+    conn.execute("DELETE FROM source_alerts WHERE query = ?", (query,))
     conn.execute(
         "INSERT INTO source_state (query, watermark, last_success) VALUES (?1, ?2, ?2)"
         " ON CONFLICT DO UPDATE SET watermark = ?2, last_success = ?2,"
@@ -538,6 +553,13 @@ def status(conn, user_id: int) -> dict:
             "SELECT (SELECT count(*) FROM papers) - (SELECT count(*) FROM embeddings)"
         ).fetchone()[0],
     }
+
+
+def stale_queries(conn, user_id: int) -> list[str]:
+    """Kueri bermasalah milik kategori akun ini yang notifikasinya menyala."""
+    wanted = [c for c in list_categories(conn, user_id, active_only=True) if c.notify]
+    queries = set(build_queries(wanted))
+    return [s["query"] for s in source_states(conn) if s["query"] in queries and _stale(s)]
 
 
 def stale_source_count(conn) -> int:

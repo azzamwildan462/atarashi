@@ -28,6 +28,7 @@ class CategoryBody(BaseModel):
     active: bool = True
     semantic: bool = True
     notify: bool = True
+    notify_instant: bool = False
 
 
 class CategoryPatch(BaseModel):
@@ -40,6 +41,7 @@ class CategoryPatch(BaseModel):
     active: bool | None = None
     semantic: bool | None = None
     notify: bool | None = None
+    notify_instant: bool | None = None
 
 
 class StateBody(BaseModel):

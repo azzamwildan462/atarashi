@@ -19,7 +19,8 @@ CREATE TABLE papers (
   categories TEXT NOT NULL,   -- JSON
   url TEXT NOT NULL,
   doi TEXT,
-  first_seen TEXT NOT NULL
+  first_seen TEXT NOT NULL,
+  fresh_at TEXT               -- ditemukan pengecekan rutin; kosong = isian awal 30 hari
 );
 CREATE INDEX papers_by_date ON papers (published DESC, id DESC);
 
@@ -45,6 +46,7 @@ CREATE TABLE categories (
   active INTEGER NOT NULL,
   semantic INTEGER NOT NULL DEFAULT 1,
   notify_since TEXT,         -- kosong = notifikasi mati
+  notify_instant INTEGER NOT NULL DEFAULT 0,
   UNIQUE (user_id, name)
 );
 CREATE TABLE category_rules (
@@ -137,3 +139,27 @@ CREATE TABLE sessions (
 );
 CREATE INDEX sessions_by_user ON sessions (user_id);
 CREATE TABLE login_failures (username TEXT NOT NULL, at TEXT NOT NULL);
+
+CREATE TABLE telegram_links (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  chat_id INTEGER,          -- kosong = belum terhubung
+  linked_at TEXT,
+  code TEXT UNIQUE,
+  code_expires TEXT,
+  digest_hour INTEGER NOT NULL DEFAULT 7 CHECK (digest_hour BETWEEN 0 AND 23),
+  last_digest TEXT,
+  error TEXT
+);
+CREATE TABLE notifications (
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  paper_id INTEGER NOT NULL REFERENCES papers (id) ON DELETE CASCADE,
+  instant INTEGER NOT NULL,
+  sent_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, paper_id)
+) WITHOUT ROWID;
+CREATE INDEX notifications_by_paper ON notifications (paper_id);
+CREATE TABLE source_alerts (
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  query TEXT NOT NULL REFERENCES source_state (query) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, query)
+) WITHOUT ROWID;

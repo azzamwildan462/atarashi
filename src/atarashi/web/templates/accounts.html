@@ -29,6 +29,16 @@
       <button class="primary">Buat akun</button></form>
   </section>
   <section>
+    <h2>Bot Telegram</h2>
+    {% if bot_error %}<p class="notice bad" role="alert">Pengecekan terakhir gagal: {{ bot_error }}.</p>{% endif %}
+    {% if bot %}<p>Memakai @{{ bot }}. Tiap akun menghubungkan Telegram-nya sendiri di Pengaturan.</p>
+    <form method="post" action="/accounts/telegram/remove" data-confirm="Lepas bot? Semua notifikasi Telegram berhenti."><input type="hidden" name="csrf" value="{{ csrf }}"><button>Lepas bot</button></form>
+    {% else %}<p>Buat bot lewat @BotFather di Telegram (perintah /newbot), lalu tempel tokennya di sini.</p>{% endif %}
+    <form method="post" action="/accounts/telegram" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>{{ "Ganti token bot" if bot else "Token bot" }} <input type="password" name="token" autocomplete="off" maxlength="200" required><span class="hint">Disimpan di server ini dan tidak ditampilkan lagi.</span></label>
+      <button>Simpan token</button></form>
+  </section>
+  <section>
     <h2>50 proses terakhir</h2>
     {% if runs %}
     <div class="scroll"><table><thead><tr><th>Mulai</th><th>Hasil</th><th>Paper baru atau berubah</th></tr></thead><tbody>

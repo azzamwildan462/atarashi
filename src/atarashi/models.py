@@ -33,6 +33,7 @@ class Category:
     active: bool = True
     semantic: bool = True  # cari juga paper yang maknanya mirip
     notify: bool = True    # kabarkan paper baru; tidak memengaruhi pengumpulan
+    notify_instant: bool = False  # langsung, bukan menunggu rangkuman harian
 
 
 @dataclass(frozen=True)

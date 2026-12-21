@@ -6,9 +6,10 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, Response
 
-from .. import auth, store
+from .. import auth, notifier, store
 from ..auth import Session
 from ..models import Category, Keyword
+from ..telegram import read_token
 from .deps import COOKIE, Conn, CurrentSession, Id, Settings, require_csrf, request_work, wake_worker
 from .templating import render
 
@@ -91,6 +92,7 @@ def _paper_list(request, conn, session, category, state, q, cursor):
         request, "home.html", papers=papers, more=more, base=base,
         category=category, categories=store.list_categories(conn, session.user_id), total=total, unread=unread,
         state=state, q=q, status=store.status(conn, session.user_id), up_to=store.newest_paper_id(conn),
+        telegram_linked=notifier.get_link(conn, session.user_id)["chat_id"] is not None,
     )
 
 
@@ -145,7 +147,7 @@ def _form_view(c: Category) -> dict:
         "keywords": [(k.text, str(k.weight)) for k in c.keywords],
         "excluded": ", ".join(c.excluded), "arxiv_fields": ", ".join(c.arxiv_fields),
         "threshold": str(c.threshold), "active": c.active,
-        "semantic": c.semantic, "notify": c.notify,
+        "semantic": c.semantic, "notify": c.notify, "notify_instant": c.notify_instant,
     }
 
 
@@ -167,6 +169,7 @@ def _parse_form(user_id: int, view: dict) -> Category:
         excluded=items(view["excluded"]), arxiv_fields=items(view["arxiv_fields"]),
         threshold=number("threshold", view["threshold"], "Ambang harus angka 0 sampai 100"),
         active=view["active"], semantic=view["semantic"], notify=view["notify"],
+        notify_instant=view["notify_instant"],
     )
 
 
@@ -205,6 +208,7 @@ async def _read_form(request: Request, category_id: int | None) -> dict:
            for f in ("name", "description", "excluded", "arxiv_fields", "threshold")},
         "keywords": [(t, w) for t, w in zip(texts, weights) if t.strip()],
         "active": "active" in form, "semantic": "semantic" in form, "notify": "notify" in form,
+        "notify_instant": form.get("notify_instant") == "1",
     }
 
 
@@ -263,16 +267,19 @@ def delete_category(category_id: Id, conn: Conn, session: CurrentSession):
 
 # --- pengaturan ------------------------------------------------------------
 
-def _settings(request, conn, session, status_code=200, **context):
+def settings_view(request, conn, config, session, status_code=200, **context):
+    has_bot = read_token(config.telegram_token_path) is not None
     return render(
-        request, "settings.html", status_code, 
+        request, "settings.html", status_code, tz=config.tz,
+        bot=store.get_setting(conn, "telegram_bot") if has_bot else None,
+        telegram=notifier.get_link(conn, session.user_id),
         status=store.status(conn, session.user_id), devices=auth.list_devices(conn, session), **context,
     )
 
 
 @router.get("/settings")
-def settings(request: Request, conn: Conn, session: CurrentSession):
-    return _settings(request, conn, session)
+def settings(request: Request, conn: Conn, config: Settings, session: CurrentSession):
+    return settings_view(request, conn, config, session)
 
 
 @router.post("/settings/run")
@@ -283,18 +290,18 @@ def run_now(conn: Conn, config: Settings):
 
 @router.post("/settings/password")
 def change_password(
-    request: Request, conn: Conn, session: CurrentSession,
+    request: Request, conn: Conn, config: Settings, session: CurrentSession,
     old: Annotated[str, Form(max_length=1000)], new: Annotated[str, Form(max_length=1000)],
 ):
     try:
         if auth.authenticate(conn, session.username, old) is None:
-            return _settings(request, conn, session, 422, error="Password lama salah")
+            return settings_view(request, conn, config, session, 422, error="Password lama salah")
         auth.set_password(conn, session.user_id, new)
     except auth.TooManyAttempts:
         message = "Terlalu banyak percobaan. Coba lagi 15 menit lagi."
-        return _settings(request, conn, session, 429, error=message)
+        return settings_view(request, conn, config, session, 429, error=message)
     except ValueError as e:
-        return _settings(request, conn, session, 422, error=str(e))
+        return settings_view(request, conn, config, session, 422, error=str(e))
     return RedirectResponse("/login", 303)
 
 

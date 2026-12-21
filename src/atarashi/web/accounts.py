@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from .. import auth, store
+from ..telegram import read_token
 from .deps import Conn, CurrentSession, Id, Settings, require_csrf, require_superadmin, wake_worker
 from .templating import render
 
@@ -99,37 +100,41 @@ def delete_account(user_id: Id, conn: Conn) -> None:
 
 # --- halaman -----------------------------------------------------------------
 
-def _page(request: Request, conn, status_code: int = 200, **context):
+def accounts_view(request: Request, conn, config, status_code: int = 200, **context):
+    bot = store.get_setting(conn, "telegram_bot") if read_token(config.telegram_token_path) else None
     return render(
-        request, "accounts.html", status_code, accounts=auth.list_users(conn),
+        request, "accounts.html", status_code, bot=bot,
+        bot_error=store.get_setting(conn, "telegram_error") if bot else None,
+        accounts=auth.list_users(conn),
         stale_sources=store.stale_source_count(conn), runs=store.list_runs(conn), **context,
     )
 
 
-def _apply(request: Request, conn, action):
+def _apply(request: Request, conn, config, action):
     try:
         action()
     except ValueError as e:
-        return _page(request, conn, 422, error=str(e))
+        return accounts_view(request, conn, config, 422, error=str(e))
     return RedirectResponse("/accounts", 303)
 
 
 @pages.get("")
-def accounts_page(request: Request, conn: Conn):
-    return _page(request, conn)
+def accounts_page(request: Request, conn: Conn, config: Settings):
+    return accounts_view(request, conn, config)
 
 
 @pages.post("")
 def create_from_page(
-    request: Request, conn: Conn, username: Annotated[str, Form(max_length=100)], password: Password
+    request: Request, conn: Conn, config: Settings,
+    username: Annotated[str, Form(max_length=100)], password: Password,
 ):
-    return _apply(request, conn, lambda: auth.create_user(conn, username, password))
+    return _apply(request, conn, config, lambda: auth.create_user(conn, username, password))
 
 
 @pages.post("/{user_id}/password")
-def reset_password(request: Request, user_id: Id, conn: Conn, password: Password):
+def reset_password(request: Request, user_id: Id, conn: Conn, config: Settings, password: Password):
     _account(conn, user_id)
-    return _apply(request, conn, lambda: auth.set_password(conn, user_id, password))
+    return _apply(request, conn, config, lambda: auth.set_password(conn, user_id, password))
 
 
 @pages.post("/{user_id}/active")
@@ -137,10 +142,10 @@ def toggle(
     request: Request, user_id: Id, conn: Conn, config: Settings, active: Annotated[bool, Form()]
 ):
     _account(conn, user_id)
-    return _apply(request, conn, lambda: _set_active(conn, config, user_id, active))
+    return _apply(request, conn, config, lambda: _set_active(conn, config, user_id, active))
 
 
 @pages.post("/{user_id}/delete")
-def delete_from_page(request: Request, user_id: Id, conn: Conn):
+def delete_from_page(request: Request, user_id: Id, conn: Conn, config: Settings):
     _account(conn, user_id)
-    return _apply(request, conn, lambda: auth.delete_user(conn, user_id))
+    return _apply(request, conn, config, lambda: auth.delete_user(conn, user_id))

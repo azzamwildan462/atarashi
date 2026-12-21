@@ -10,6 +10,7 @@ from atarashi.store import list_categories, list_papers
 FIX = Path(__file__).parent / "fixtures"
 V1 = (FIX / "schema_v1.sql").read_text()
 V2 = (FIX / "schema_v2.sql").read_text()
+V3 = (FIX / "schema_v3.sql").read_text()
 
 
 def test_single_user_database_becomes_superadmin_account(tmp_path):
@@ -43,7 +44,7 @@ def test_single_user_database_becomes_superadmin_account(tmp_path):
     connect(path).close()  # migrasi tidak dijalankan dua kali
 
 
-@pytest.mark.parametrize("version,script", [(1, V1), (2, V2)])
+@pytest.mark.parametrize("version,script", [(1, V1), (2, V2), (3, V3)])
 def test_fresh_and_migrated_schema_are_the_same(tmp_path, version, script):
     old = sqlite3.connect(tmp_path / "old.db")
     old.executescript(f"{script}PRAGMA user_version = {version};")

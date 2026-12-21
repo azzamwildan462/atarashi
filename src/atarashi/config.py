@@ -22,6 +22,10 @@ class Config:
     def lock_path(self) -> Path:
         return self.data_dir / "worker.lock"
 
+    @property
+    def telegram_token_path(self) -> Path:
+        return self.data_dir / "telegram-token"
+
     @classmethod
     def from_env(cls) -> "Config":
         return cls(

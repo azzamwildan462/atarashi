@@ -24,7 +24,8 @@
     <p class="hint">Menangkap paper dengan istilah berbeda, tetapi kadang meleset. Naikkan skor minimal atau matikan jika terlalu ramai.</p>
     <label class="check"><input type="checkbox" name="active" value="1"{% if c.active %} checked{% endif %}> Aktif dipantau</label>
     <label class="check"><input type="checkbox" name="notify" value="1"{% if c.notify %} checked{% endif %}> Kirim notifikasi</label>
-    <p class="hint">Jika dimatikan, paper tetap terkumpul di sini tanpa mengirim kabar. Berlaku saat notifikasi Telegram sudah tersedia.</p>
+    <p class="hint">Jika dimatikan, paper tetap terkumpul di sini tanpa mengirim kabar.</p>
+    <label>Cara mengabari <select name="notify_instant"><option value="0">Rangkuman harian</option><option value="1"{% if c.notify_instant %} selected{% endif %}>Langsung saat ditemukan</option></select><span class="hint">Langsung: paling banyak 5 pesan per hari untuk semua kategori; sisanya masuk rangkuman.</span></label>
     <div id="preview"></div>
     <div class="actions"><button class="primary">Simpan</button><button type="button" hx-post="/categories/preview" hx-target="#preview">Uji dulu</button><a class="button" href="{{ '/c/%d' % c.id if c.id else '/' }}">Batal</a></div>
   </form>

@@ -253,3 +253,10 @@ def test_new_category_can_start_silent(client, conn):
     client.post("/categories/new", data=form(client, name="Berisik", notify="1"))
     assert {c.name: c.notify for c in list_categories(conn)} == {"Baru": False, "Berisik": True}
     assert re.search(r'name="notify"[^>]*checked', client.get("/categories/new").text)
+
+
+def test_instant_choice_saved(client, conn):
+    client.post("/categories/new", data=form(client, notify="1", notify_instant="1"))
+    [c] = list_categories(conn)
+    assert (c.notify, c.notify_instant) == (True, True)
+    assert re.search(r'value="1" selected', client.get(f"/categories/{c.id}/edit").text)

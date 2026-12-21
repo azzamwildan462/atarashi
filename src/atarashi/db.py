@@ -1,9 +1,10 @@
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -83,3 +84,10 @@ def backup(source: Path, folder: Path, label: str, keep: int = 7) -> Path:
     for old in sorted(folder.glob("atarashi-*.db"))[:-keep]:
         old.unlink()
     return target
+
+
+def daily_backup(source: Path, folder: Path, now: datetime) -> None:
+    """Satu salinan per hari; backup manual pada hari yang sama sudah cukup."""
+    day = f"{now:%Y%m%d}"
+    if not any(folder.glob(f"atarashi-{day}*.db")):
+        backup(source, folder, day)

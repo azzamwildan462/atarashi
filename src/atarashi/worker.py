@@ -29,8 +29,9 @@ log = logging.getLogger("atarashi.worker")
 
 
 def run_once(
-    conn: sqlite3.Connection, client, now: datetime, lock_path: Path, embedder=None
+    conn: sqlite3.Connection, client, now: datetime, lock_path: Path, embedder=None, notifier=None
 ) -> int:
+    """`notifier(conn, now)` dipanggil setelah paper dinilai, di dalam lock agar tidak terkirim dobel."""
     with lock_path.open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -39,12 +40,13 @@ def run_once(
             return 0
         # Lock sudah didapat, jadi job "running" pasti milik worker yang mati.
         store.requeue_running(conn)
-        return _Run(conn, client, now, embedder).execute()
+        return _Run(conn, client, now, embedder, notifier).execute()
 
 
 class _Run:
-    def __init__(self, conn, client, now: datetime, embedder):
+    def __init__(self, conn, client, now: datetime, embedder, notifier):
         self.conn, self.client, self.now, self.embedder = conn, client, now, embedder
+        self.notifier = notifier
         self.changed = 0
         self.errors: list[str] = []
         self.attempted: set[str] = set()
@@ -60,6 +62,8 @@ class _Run:
             self._score_meaning()
             self._drain_jobs()
             store.purge_unmatched(self.conn)
+            if self.notifier:
+                self.notifier(self.conn, self.now)
         except Exception as e:
             store.finish_run(self.conn, run_id, self.changed, f"{type(e).__name__}: {e}")
             raise
@@ -228,12 +232,13 @@ class _Run:
         for query in queries:
             self.attempted.add(query)
             since = self.now - MAX_WINDOW
-            if watermark := self._state(query).get("watermark"):
+            watermark = self._state(query).get("watermark")
+            if watermark:
                 seen = datetime.strptime(watermark, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
                 since = max(since, seen - OVERLAP)
             try:
                 for page in self.client.fetch(query, since, self.now):
-                    self._save_page(page)
+                    self._save_page(page, watermark)
             except SourceError as e:
                 log.warning("%s gagal: %s", query, e)
                 store.mark_source_failed(self.conn, query, iso(self.now), str(e))
@@ -243,11 +248,16 @@ class _Run:
         self.errors += errors
         return errors
 
-    def _save_page(self, page) -> None:
+    def _save_page(self, page, watermark: str | None) -> None:
+        now = iso(self.now)
+        fresh = now if watermark else None
         with transaction(self.conn):
             # Dibaca per halaman karena kategori bisa diubah dari web saat unduhan berjalan.
             categories = store.list_categories(self.conn, active_only=True)
-            saved = [(store.upsert_paper(self.conn, paper), paper) for paper in page]
+            saved = [(store.upsert_paper(self.conn, paper, fresh, now), paper) for paper in page]
+            if watermark:
+                for (paper_id, _), _ in saved:
+                    store.mark_fresh(self.conn, paper_id, now, watermark)
             new = [(paper_id, paper) for (paper_id, changed), paper in saved if changed]
             self.changed += len(new)
             self._save_matches(new, categories)

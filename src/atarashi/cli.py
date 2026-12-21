@@ -1,12 +1,15 @@
 import argparse
 import getpass
 import logging
+import sqlite3
 import sys
 from contextlib import closing
 from datetime import UTC, datetime
 
 from .config import Config
-from .db import backup, connect
+from .db import backup, connect, daily_backup
+
+log = logging.getLogger("atarashi")
 
 
 def main() -> int:
@@ -38,13 +41,42 @@ def _worker(config: Config) -> int:
     from .embedder import Embedder
     from .worker import run_once
 
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    now = datetime.now(UTC)
     with (
         httpx.Client(timeout=30, headers={"User-Agent": "atarashi/0.1"}) as http,
         closing(connect(config.db_path)) as conn,
         Embedder(config.model_dir) as embedder,
     ):
-        return run_once(conn, ArxivClient(http), datetime.now(UTC), config.lock_path, embedder)
+        try:
+            daily_backup(config.db_path, config.data_dir / "backup", now)
+        except (OSError, sqlite3.Error):
+            log.exception("backup harian gagal")  # paper baru tetap diambil
+        return run_once(
+            conn, ArxivClient(http), now, config.lock_path, embedder, _notifier(config, http)
+        )
+
+
+def _notifier(config: Config, http):
+    from .notifier import collect_links, notify
+    from .store import set_setting
+    from .telegram import Telegram, TelegramError, read_token
+
+    token = read_token(config.telegram_token_path)
+    if token is None:
+        return None
+
+    def run(conn, now: datetime) -> None:
+        try:
+            telegram = Telegram(http, token)
+            collect_links(conn, telegram)
+        except TelegramError as e:
+            log.warning("telegram: %s", e)
+            set_setting(conn, "telegram_error", str(e))
+            return
+        set_setting(conn, "telegram_error", None)
+        notify(conn, telegram, now, config.tz)
+
+    return run
 
 
 def _check_model(config: Config) -> int:

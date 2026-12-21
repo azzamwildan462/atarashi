@@ -25,6 +25,16 @@ Jika gagal, Atarashi tetap berjalan dengan kata kunci saja (mode hemat).
 
 Model berjalan lokal; paper dan kategori tidak dikirim ke layanan AI. Telemetri bawaan `onnxruntime` dimatikan.
 
+## Notifikasi Telegram
+
+1. Buat bot lewat @BotFather (`/newbot`). Superadmin menempel tokennya di halaman **Akun**.
+2. Tiap akun membuka **Pengaturan**, lalu **Hubungkan Telegram**.
+
+Rangkuman dikirim sekali sehari (bawaan 07.00). Kategori tertentu bisa dibuat langsung, paling banyak 5 pesan per hari.
+Token disimpan di `data/telegram-token` dan tidak ikut backup, jadi pasang lagi setelah pindah PC.
+
+Database disalin otomatis sekali sehari ke `data/backup/`; tujuh salinan terakhir disimpan, termasuk salinan sebelum update.
+
 ## Rilis ke Docker Hub
 
 Workflow `.github/workflows/docker.yml` menjalankan tes, mencoba image, lalu mengunggahnya untuk

@@ -253,7 +253,7 @@ Paper yang tidak cocok kategori mana pun dihapus setelah 90 hari. Yang cocok dis
 | Sumber gagal lebih dari 24 jam | Peringatan di web dan satu pesan Telegram |
 | Kena batas permintaan | Mundur bertahap sesuai `Retry-After` |
 | Model gagal dimuat | Pakai kata kunci saja, web menampilkan "mode hemat", embedding disusulkan |
-| Telegram gagal | Pesan tetap di antrean |
+| Telegram gagal | Belum dicatat sebagai terkirim, jadi dicoba lagi pada putaran berikutnya |
 | Mati di tengah pengiriman | Pesan bisa terkirim dua kali dalam kasus langka; lebih baik daripada hilang |
 
 ## 13. Fase pengerjaan
