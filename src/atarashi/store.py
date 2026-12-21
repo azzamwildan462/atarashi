@@ -1,0 +1,293 @@
+import json
+import re
+import sqlite3
+from datetime import UTC, datetime, timedelta
+
+from .db import transaction
+from .models import Category, Keyword, MatchResult, Paper
+
+STALE_JOB = timedelta(minutes=30)
+_FIELD = re.compile(r"[a-z-]+(\.[A-Za-z-]+)?")
+_PAPER_COLUMNS = (
+    "arxiv_id", "title", "abstract", "authors", "published", "updated", "categories", "url", "doi",
+)
+
+
+class InvalidCategory(ValueError):
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
+def iso(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def now_iso() -> str:
+    return iso(datetime.now(UTC))
+
+
+# --- paper ---------------------------------------------------------------
+
+def upsert_paper(conn: sqlite3.Connection, p: Paper) -> tuple[int, bool]:
+    values = (
+        p.arxiv_id, p.title, p.abstract, json.dumps(p.authors, ensure_ascii=False),
+        p.published, p.updated, json.dumps(p.categories), p.url, p.doi,
+    )
+    with transaction(conn):
+        old = conn.execute(
+            f"SELECT id, {', '.join(_PAPER_COLUMNS)} FROM papers WHERE arxiv_id = ?", (p.arxiv_id,)
+        ).fetchone()
+        if old is None:
+            cur = conn.execute(
+                f"INSERT INTO papers ({', '.join(_PAPER_COLUMNS)}, first_seen)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (*values, now_iso()),
+            )
+            return cur.lastrowid, True
+        if tuple(old)[1:] == values:
+            return old["id"], False
+        assignments = ", ".join(f"{c} = ?" for c in _PAPER_COLUMNS)
+        conn.execute(f"UPDATE papers SET {assignments} WHERE id = ?", (*values, old["id"]))
+        return old["id"], True
+
+
+def iter_papers(conn: sqlite3.Connection, batch: int = 200):
+    """Semua paper lokal sebagai (id, Paper), dibaca bertahap supaya RAM tetap kecil."""
+    last = 0
+    while rows := conn.execute(
+        "SELECT * FROM papers WHERE id > ? ORDER BY id LIMIT ?", (last, batch)
+    ).fetchall():
+        for r in rows:
+            yield r["id"], Paper(
+                r["arxiv_id"], r["title"], r["abstract"], tuple(json.loads(r["authors"])),
+                r["published"], r["updated"], tuple(json.loads(r["categories"])), r["url"], r["doi"],
+            )
+        last = rows[-1]["id"]
+
+
+def set_state(conn, paper_id: int, *, read: bool | None = None, saved: bool | None = None) -> None:
+    conn.execute(
+        "UPDATE papers SET read = COALESCE(?, read), saved = COALESCE(?, saved) WHERE id = ?",
+        (read, saved, paper_id),
+    )
+
+
+def mark_all_read(conn, category_id: int | None = None) -> None:
+    conn.execute(
+        "UPDATE papers SET read = 1 WHERE read = 0 AND id IN"
+        " (SELECT paper_id FROM matches WHERE ?1 IS NULL OR category_id = ?1)",
+        (category_id,),
+    )
+
+
+def get_paper(conn, paper_id: int) -> dict | None:
+    rows = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchall()
+    return _paper_dicts(conn, rows)[0] if rows else None
+
+
+def list_papers(
+    conn, category_id: int | None = None, state: str = "all", q: str = "",
+    cursor: str | None = None, limit: int = 30, matched_only: bool = False,
+) -> tuple[list[dict], str | None]:
+    where, args = ["1"], []
+    if category_id is not None:
+        where.append("p.id IN (SELECT paper_id FROM matches WHERE category_id = ?)")
+        args.append(category_id)
+    elif matched_only and state != "saved":
+        where.append("p.id IN (SELECT paper_id FROM matches)")
+    if state == "unread":
+        where.append("p.read = 0")
+    elif state == "saved":
+        where.append("p.saved = 1")
+    elif state != "all":
+        raise ValueError(f"state tidak dikenal: {state}")
+    words = re.findall(r"\w+", q)
+    if words:
+        where.append("p.id IN (SELECT rowid FROM papers_fts WHERE papers_fts MATCH ?)")
+        args.append(" ".join(f'"{w}"' for w in words) + "*")
+    if cursor is not None:
+        published, sep, last_id = cursor.rpartition("|")
+        if not sep or not last_id.isascii() or not last_id.isdigit():
+            raise ValueError("cursor tidak valid")
+        where.append("(p.published, p.id) < (?, ?)")
+        args += [published, min(int(last_id), 2**63 - 1)]
+    rows = conn.execute(
+        f"SELECT p.* FROM papers p WHERE {' AND '.join(where)}"
+        " ORDER BY p.published DESC, p.id DESC LIMIT ?",
+        (*args, limit + 1),
+    ).fetchall()
+    more, rows = len(rows) > limit, rows[:limit]
+    next_cursor = f"{rows[-1]['published']}|{rows[-1]['id']}" if more else None
+    return _paper_dicts(conn, rows), next_cursor
+
+
+def _paper_dicts(conn, rows) -> list[dict]:
+    papers = []
+    for r in rows:
+        d = dict(r)
+        d.update(
+            authors=json.loads(r["authors"]), categories=json.loads(r["categories"]),
+            read=bool(r["read"]), saved=bool(r["saved"]), matches=[],
+        )
+        papers.append(d)
+    by_id = {d["id"]: d for d in papers}
+    marks = ", ".join("?" * len(by_id))
+    for m in conn.execute(
+        "SELECT m.*, c.name FROM matches m JOIN categories c ON c.id = m.category_id"
+        f" WHERE m.paper_id IN ({marks}) ORDER BY m.score DESC, c.name",
+        tuple(by_id),
+    ):
+        by_id[m["paper_id"]]["matches"].append({
+            "category_id": m["category_id"], "name": m["name"],
+            "score": m["score"], "matched": json.loads(m["matched"]),
+        })
+    return papers
+
+
+def purge_unmatched(conn, days: int = 90) -> int:
+    return conn.execute(
+        "DELETE FROM papers WHERE saved = 0 AND first_seen < ?"
+        " AND id NOT IN (SELECT paper_id FROM matches)",
+        (iso(datetime.now(UTC) - timedelta(days=days)),),
+    ).rowcount
+
+
+# --- kategori ------------------------------------------------------------
+
+def _validate(c: Category) -> None:
+    def has_word(text: str) -> bool:
+        return any(ch.isalnum() for ch in text)
+
+    if not c.name.strip() or len(c.name) > 80:
+        raise InvalidCategory("name", "Nama wajib diisi, maksimal 80 karakter")
+    if not c.keywords and not c.arxiv_fields:
+        raise InvalidCategory("keywords", "Isi minimal satu kata kunci atau bidang arXiv")
+    for k in c.keywords:
+        if not has_word(k.text) or len(k.text) > 100:
+            raise InvalidCategory("keywords", f"Kata kunci tidak valid: {k.text!r}")
+        if not 1 <= k.weight <= 5:
+            raise InvalidCategory("keywords", f"Bobot {k.text!r} harus 1 sampai 5")
+    for text in c.excluded:
+        if not has_word(text) or len(text) > 100:
+            raise InvalidCategory("excluded", f"Kata pengecualian tidak valid: {text!r}")
+    for field in c.arxiv_fields:
+        if not _FIELD.fullmatch(field):
+            raise InvalidCategory("arxiv_fields", f"Bidang arXiv tidak valid: {field!r}")
+    if not 0 <= c.threshold <= 100:
+        raise InvalidCategory("threshold", "Ambang harus 0 sampai 100")
+
+
+def save_category(conn, c: Category) -> int:
+    _validate(c)
+    values = (c.name.strip(), c.description, c.threshold, c.active)
+    try:
+        with transaction(conn):
+            if c.id is None:
+                cid = conn.execute(
+                    "INSERT INTO categories (name, description, threshold, active)"
+                    " VALUES (?, ?, ?, ?)", values,
+                ).lastrowid
+            else:
+                cid = c.id
+                conn.execute(
+                    "UPDATE categories SET name = ?, description = ?, threshold = ?, active = ?"
+                    " WHERE id = ?", (*values, cid),
+                )
+                conn.execute("DELETE FROM category_rules WHERE category_id = ?", (cid,))
+            rules = [("keyword", k.text, k.weight) for k in c.keywords]
+            rules += [("excluded", text, None) for text in c.excluded]
+            rules += [("arxiv_field", field, None) for field in c.arxiv_fields]
+            conn.executemany(
+                "INSERT INTO category_rules (category_id, kind, value, weight) VALUES (?, ?, ?, ?)",
+                [(cid, *rule) for rule in rules],
+            )
+            return cid
+    except sqlite3.IntegrityError as e:
+        if "categories.name" in str(e):
+            raise InvalidCategory("name", "Nama kategori sudah dipakai") from e
+        raise
+
+
+def list_categories(conn, active_only: bool = False) -> list[Category]:
+    rules: dict[int, list] = {}
+    for r in conn.execute("SELECT * FROM category_rules ORDER BY id"):
+        rules.setdefault(r["category_id"], []).append(r)
+
+    def values(cid, kind):
+        return [r for r in rules.get(cid, []) if r["kind"] == kind]
+
+    return [
+        Category(
+            id=c["id"], name=c["name"], description=c["description"],
+            keywords=tuple(Keyword(r["value"], r["weight"]) for r in values(c["id"], "keyword")),
+            excluded=tuple(r["value"] for r in values(c["id"], "excluded")),
+            arxiv_fields=tuple(r["value"] for r in values(c["id"], "arxiv_field")),
+            threshold=c["threshold"], active=bool(c["active"]),
+        )
+        for c in conn.execute("SELECT * FROM categories ORDER BY name COLLATE NOCASE")
+        if c["active"] or not active_only
+    ]
+
+
+def get_category(conn, id: int) -> Category | None:
+    return next((c for c in list_categories(conn) if c.id == id), None)
+
+
+def delete_category(conn, id: int) -> None:
+    conn.execute("DELETE FROM categories WHERE id = ?", (id,))
+
+
+def set_match(conn, paper_id: int, category_id: int, m: MatchResult | None) -> None:
+    if m is None:
+        conn.execute(
+            "DELETE FROM matches WHERE paper_id = ? AND category_id = ?", (paper_id, category_id)
+        )
+    else:
+        conn.execute(
+            "INSERT INTO matches VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE"
+            " SET score = excluded.score, matched = excluded.matched",
+            (paper_id, category_id, m.score, json.dumps(m.matched, ensure_ascii=False)),
+        )
+
+
+# --- job -----------------------------------------------------------------
+
+def enqueue(conn, kind: str, category_id: int | None = None) -> int:
+    with transaction(conn):
+        same = conn.execute(
+            "SELECT id FROM jobs WHERE status = 'queued' AND kind = ? AND category_id IS ?",
+            (kind, category_id),
+        ).fetchone()
+        if same:
+            return same["id"]
+        return conn.execute(
+            "INSERT INTO jobs (kind, category_id, created_at) VALUES (?, ?, ?)",
+            (kind, category_id, now_iso()),
+        ).lastrowid
+
+
+def next_job(conn) -> dict | None:
+    with transaction(conn):
+        conn.execute(
+            "UPDATE jobs SET status = 'queued' WHERE status = 'running' AND started_at < ?",
+            (iso(datetime.now(UTC) - STALE_JOB),),
+        )
+        row = conn.execute(
+            "UPDATE jobs SET status = 'running', started_at = ? WHERE id ="
+            " (SELECT min(id) FROM jobs WHERE status = 'queued') RETURNING *",
+            (now_iso(),),
+        ).fetchall()
+        return dict(row[0]) if row else None
+
+
+def finish_job(conn, id: int, error: str | None = None) -> None:
+    conn.execute(
+        "UPDATE jobs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
+        ("failed" if error else "done", error, now_iso(), id),
+    )
+
+
+def get_job(conn, id: int) -> dict | None:
+    row = conn.execute("SELECT * FROM jobs WHERE id = ?", (id,)).fetchone()
+    return dict(row) if row else None

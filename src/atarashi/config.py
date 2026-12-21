@@ -1,0 +1,30 @@
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path
+    https: bool = False
+    tz: str = "Asia/Jakarta"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "atarashi.db"
+
+    @property
+    def trigger_path(self) -> Path:
+        return self.data_dir / "trigger"
+
+    @property
+    def lock_path(self) -> Path:
+        return self.data_dir / "worker.lock"
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        return cls(
+            data_dir=Path(os.environ.get("ATARASHI_DATA", "data")),
+            https=os.environ.get("ATARASHI_HTTPS") == "1",
+            tz=os.environ.get("ATARASHI_TZ") or "Asia/Jakarta",
+        )

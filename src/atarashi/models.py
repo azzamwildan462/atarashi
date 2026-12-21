@@ -1,0 +1,38 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Paper:
+    arxiv_id: str  # tanpa versi, mis. "2612.01234"
+    title: str
+    abstract: str
+    authors: tuple[str, ...]
+    published: str
+    updated: str
+    categories: tuple[str, ...]
+    url: str
+    doi: str | None
+
+
+@dataclass(frozen=True)
+class Keyword:
+    text: str
+    weight: int  # 1..5
+
+
+@dataclass(frozen=True)
+class Category:
+    id: int | None
+    name: str
+    description: str
+    keywords: tuple[Keyword, ...]
+    excluded: tuple[str, ...]
+    arxiv_fields: tuple[str, ...]
+    threshold: int = 50
+    active: bool = True
+
+
+@dataclass(frozen=True)
+class MatchResult:
+    score: int
+    matched: tuple[str, ...]
