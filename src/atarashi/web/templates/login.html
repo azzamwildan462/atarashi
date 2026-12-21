@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Masuk - Atarashi{% endblock %}
+{% block body %}
+<main class="narrow">
+  <h1>Atarashi</h1>
+  <form method="post" action="/login" class="stack">
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <button class="primary">Masuk</button>
+  </form>
+</main>
+{% endblock %}

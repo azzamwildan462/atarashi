@@ -161,6 +161,8 @@ def _validate(c: Category) -> None:
 
     if not c.name.strip() or len(c.name) > 80:
         raise InvalidCategory("name", "Nama wajib diisi, maksimal 80 karakter")
+    if len(c.description) > 2000:
+        raise InvalidCategory("description", "Deskripsi maksimal 2000 karakter")
     if not c.keywords and not c.arxiv_fields:
         raise InvalidCategory("keywords", "Isi minimal satu kata kunci atau bidang arXiv")
     for k in c.keywords:
@@ -352,3 +354,11 @@ def status(conn) -> dict:
             "SELECT count(*) FROM jobs WHERE status IN ('queued', 'running')"
         ).fetchone()[0],
     }
+
+
+def unread_counts(conn) -> tuple[int, dict[int, int]]:
+    """Jumlah paper belum dibaca: total tanpa dobel, dan per kategori."""
+    unread = "FROM matches m JOIN papers p ON p.id = m.paper_id WHERE p.read = 0"
+    total = conn.execute(f"SELECT count(DISTINCT m.paper_id) {unread}").fetchone()[0]
+    rows = conn.execute(f"SELECT m.category_id, count(*) {unread} GROUP BY m.category_id")
+    return total, {r[0]: r[1] for r in rows}

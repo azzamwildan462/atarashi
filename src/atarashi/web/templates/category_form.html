@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ "Ubah kategori" if c.id else "Kategori baru" }} - Atarashi{% endblock %}
+{% macro row(text="", weight="3") %}
+<div class="kw"><input name="kw_text" value="{{ text }}" placeholder="motion planning" aria-label="Kata kunci" maxlength="100"><input name="kw_weight" value="{{ weight }}" type="number" min="1" max="5" aria-label="Bobot"></div>
+{% endmacro %}
+{% block body %}
+<main class="form">
+  <h1>{{ "Ubah kategori" if c.id else "Kategori baru" }}</h1>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <label>Nama <input name="name" value="{{ c.name }}" maxlength="80" required{% if error_field == "name" %} aria-invalid="true"{% endif %}></label>
+    <label>Catatan <textarea name="description" rows="2" maxlength="2000">{{ c.description }}</textarea></label>
+    <fieldset{% if error_field == "keywords" %} class="invalid"{% endif %}>
+      <legend>Kata kunci dan bobot (1-5)</legend>
+      <p class="hint">Tulis dalam bahasa Inggris. Cocok di judul bernilai dua kali lipat. Jumlah 6 sama dengan skor 100.</p>
+      <div id="keywords">{% for text, weight in c.keywords %}{{ row(text, weight) }}{% endfor %}{{ row() }}{% if not c.keywords %}{{ row() }}{{ row() }}{% endif %}</div>
+      <button type="button" id="add-keyword">+ Kata kunci</button>
+    </fieldset>
+    <label>Buang jika memuat <input name="excluded" value="{{ c.excluded }}" placeholder="protein, traffic"><span class="hint">Pisahkan dengan koma.</span></label>
+    <label>Bidang arXiv <input name="arxiv_fields" value="{{ c.arxiv_fields }}" placeholder="cs.RO, cs.AI" autocapitalize="off"><span class="hint">Pisahkan dengan koma. Kosongkan untuk mencari di semua bidang.</span></label>
+    <label>Skor minimal (0-100) <input name="threshold" type="number" min="0" max="100" value="{{ c.threshold }}" required></label>
+    <label class="check"><input type="checkbox" name="active" value="1"{% if c.active %} checked{% endif %}> Aktif dipantau</label>
+    <div class="actions"><button class="primary">Simpan</button><a class="button" href="{{ '/c/%d' % c.id if c.id else '/' }}">Batal</a></div>
+  </form>
+  {% if c.id %}
+  <form method="post" action="/categories/{{ c.id }}/delete" data-confirm="Hapus kategori ini? Paper yang disimpan tetap ada."><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Hapus kategori</button></form>
+  {% endif %}
+</main>
+{% endblock %}

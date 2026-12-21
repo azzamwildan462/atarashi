@@ -1,0 +1,3 @@
+{% if status.pending_jobs %}
+<p class="notice" id="progress" role="status" hx-get="/progress" hx-trigger="every 5s" hx-swap="outerHTML">Sedang memproses. Kategori baru bisa butuh beberapa menit.</p>
+{% endif %}

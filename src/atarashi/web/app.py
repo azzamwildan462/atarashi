@@ -1,14 +1,32 @@
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..config import Config
 from ..store import InvalidCategory
 from . import api, pages
 
+HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+
 
 def create_app(config: Config) -> FastAPI:
     app = FastAPI(title="Atarashi", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
+    app.state.templates = pages.make_templates(config.tz)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.update(HEADERS)
+        return response
 
     @app.get("/healthz", include_in_schema=False)
     def healthz():
@@ -18,7 +36,18 @@ def create_app(config: Config) -> FastAPI:
     async def invalid_category(_, e: InvalidCategory):
         return JSONResponse({"detail": [{"loc": ["body", e.field], "msg": str(e)}]}, 422)
 
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, e: HTTPException):
+        if request.url.path.startswith("/api/"):
+            return await http_exception_handler(request, e)
+        if e.status_code == 401:
+            if "HX-Request" in request.headers:
+                return Response(status_code=401, headers={"HX-Redirect": "/login"})
+            return RedirectResponse("/login", 303)
+        return pages.render(request, "error.html", e.status_code, message=e.detail)
+
     app.include_router(api.router)
     app.include_router(pages.public)
     app.include_router(pages.router)
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"))
     return app

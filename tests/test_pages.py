@@ -1,0 +1,172 @@
+import re
+from dataclasses import replace
+
+import pytest
+
+from atarashi.models import MatchResult
+from atarashi.store import (
+    enqueue, get_category, list_categories, list_papers, mark_source_ok, save_category,
+    set_match, set_state, upsert_paper,
+)
+from conftest import PASSWORD
+
+
+@pytest.fixture
+def add_paper(conn, paper, category):
+    cid = save_category(conn, category)
+
+    def add(**changes):
+        pid, _ = upsert_paper(conn, replace(paper, **changes))
+        set_match(conn, pid, cid, MatchResult(87, ("motion planning",)))
+        return pid
+
+    add.category_id = cid
+    return add
+
+
+def form(client, **values):
+    return {"csrf": client.headers["X-CSRF-Token"], "name": "Baru", "kw_text": ["drone", ""],
+            "kw_weight": ["3", "1"], "arxiv_fields": "cs.RO, cs.AI", "excluded": "",
+            "threshold": "50", "active": "1", **values}
+
+
+@pytest.mark.parametrize("path", ["/", "/c/1", "/categories/new", "/settings"])
+def test_pages_redirect_to_login(anon, path):
+    r = anon.get(path)
+    assert (r.status_code, r.headers["location"]) == (303, "/login")
+
+
+def test_wrong_password_shows_message_on_page(anon):
+    r = anon.post("/login", data={"password": "salah-sekali"})
+    assert r.status_code == 401 and "Password salah" in r.text and "<form" in r.text
+
+
+def test_empty_home_invites_first_category(client):
+    html = client.get("/").text
+    assert "Belum ada kategori" in html and "/categories/new" in html
+
+
+def test_title_is_escaped(client, add_paper):
+    add_paper(title="<script>alert(1)</script> $x<y$")
+    html = client.get("/").text
+    assert "<script>alert(1)" not in html and "&lt;script&gt;alert(1)" in html
+
+
+def test_only_http_links_rendered(client, add_paper):
+    add_paper(url="javascript:alert(1)")
+    assert "javascript:alert" not in client.get("/").text
+
+
+def test_card_shows_reason_and_short_author_list(client, add_paper):
+    add_paper(authors=("A Satu", "B Dua", "C Tiga", "D Empat"))
+    html = client.get("/").text
+    assert "87" in html and "motion planning" in html
+    assert "A Satu, B Dua, C Tiga dkk." in html and "D Empat" not in html
+
+
+def test_dates_use_local_timezone(client, add_paper):
+    add_paper(published="2026-12-17T20:00:00Z")  # sudah 18 Desember di Jakarta
+    assert "18 Des 2026" in client.get("/").text
+
+
+def test_form_keeps_input_on_error(client):
+    r = client.post("/categories/new", data=form(client, name="", excluded="protein"))
+    assert r.status_code == 422
+    assert "Nama wajib diisi" in r.text and 'value="drone"' in r.text and "protein" in r.text
+
+
+def test_non_numeric_weight_is_form_error(client):
+    r = client.post("/categories/new", data=form(client, kw_weight=["abc", "1"]))
+    assert r.status_code == 422 and "Bobot" in r.text
+
+
+def test_create_and_edit_category(client, conn, data_dir):
+    r = client.post("/categories/new", data=form(client))
+    c = list_categories(conn)[0]
+    assert (r.status_code, r.headers["location"]) == (303, f"/c/{c.id}")
+    assert (data_dir / "trigger").exists()
+    assert [k.text for k in c.keywords] == ["drone"] and c.arxiv_fields == ("cs.RO", "cs.AI")
+    assert 'value="drone"' in client.get(f"/categories/{c.id}/edit").text
+    values = form(client, name="Ganti")
+    del values["active"]
+    client.post(f"/categories/{c.id}/edit", data=values)
+    assert (get_category(conn, c.id).name, get_category(conn, c.id).active) == ("Ganti", False)
+
+
+def test_delete_category(client, conn, add_paper):
+    assert client.post(f"/categories/{add_paper.category_id}/delete").status_code == 303
+    assert list_categories(conn) == []
+
+
+def test_missing_category_is_404(client):
+    assert client.get("/c/99").status_code == 404
+    assert client.get("/categories/99/edit").status_code == 404
+
+
+def test_unread_counts_per_category(client, conn, add_paper):
+    first = add_paper()
+    add_paper(arxiv_id="2612.00002")
+    set_state(conn, first, read=True)
+    html = client.get("/").text
+    link = re.search(rf'<a[^>]*href="/c/{add_paper.category_id}".*?</a>', html, re.S).group(0)
+    assert ">1<" in link
+
+
+def test_buttons_change_state(client, conn, add_paper):
+    pid = add_paper()
+    r = client.post(f"/papers/{pid}/state", data={"saved": "1"})
+    assert r.status_code == 200 and "Tersimpan" in r.text
+    assert list_papers(conn, state="saved")[0][0]["id"] == pid
+
+
+def test_mark_all_read(client, conn, add_paper):
+    add_paper()
+    client.post("/read-all", data={"category_id": str(add_paper.category_id)})
+    assert list_papers(conn, state="unread")[0] == []
+
+
+def test_load_more_returns_fragment(client, add_paper):
+    for i in range(31):
+        add_paper(arxiv_id=f"2612.1{i:04d}")
+    link = re.search(r'hx-get="([^"]*cursor[^"]*)"', client.get("/").text).group(1)
+    r = client.get(link.replace("&amp;", "&"), headers={"HX-Request": "true"})
+    assert r.text.count("<article") == 1 and "<html" not in r.text
+
+
+def test_stale_source_warning(client, conn, add_paper):
+    assert "Sumber bermasalah" not in client.get("/").text
+    mark_source_ok(conn, "cat:cs.RO", "2020-01-01T00:00:00Z")
+    assert "Sumber bermasalah" in client.get("/").text
+
+
+def test_progress_polls_then_refreshes(client, conn, add_paper):
+    enqueue(conn, "run_now")
+    assert "Sedang memproses" in client.get("/").text
+    assert "HX-Refresh" not in client.get("/progress").headers
+    conn.execute("UPDATE jobs SET status = 'done'")
+    assert client.get("/progress").headers["HX-Refresh"] == "true"
+
+
+def test_change_password(client):
+    csrf = client.headers["X-CSRF-Token"]
+    new = "rahasia-yang-baru"
+    bad = client.post("/settings/password", data={"csrf": csrf, "old": "keliru", "new": new})
+    assert bad.status_code == 422 and "Password lama salah" in bad.text
+    r = client.post("/settings/password", data={"csrf": csrf, "old": PASSWORD, "new": new})
+    assert (r.status_code, r.headers["location"]) == (303, "/login")
+    assert client.post("/login", data={"password": new}).status_code == 303
+
+
+def test_run_now_button(client, data_dir):
+    assert client.post("/settings/run").status_code == 303
+    assert (data_dir / "trigger").exists()
+
+
+def test_no_external_assets(client, add_paper):
+    add_paper()
+    for path in ("/login", "/", "/categories/new", "/settings"):
+        r = client.get(path)
+        assert not re.search(r'<(script|link|img)[^>]*(src|href)="(https?:)?//', r.text)
+        assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert client.get("/static/style.css").status_code == 200
+    assert client.get("/static/htmx.min.js").status_code == 200
