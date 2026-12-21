@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from .. import auth, store
-from ..telegram import read_token
+from ..keyfile import read_key
 from .deps import Conn, CurrentSession, Id, Settings, require_csrf, require_superadmin, wake_worker
 from .templating import render
 
@@ -101,9 +101,10 @@ def delete_account(user_id: Id, conn: Conn) -> None:
 # --- halaman -----------------------------------------------------------------
 
 def accounts_view(request: Request, conn, config, status_code: int = 200, **context):
-    bot = store.get_setting(conn, "telegram_bot") if read_token(config.telegram_token_path) else None
+    bot = store.get_setting(conn, "telegram_bot") if read_key(config.telegram_token_path) else None
     return render(
         request, "accounts.html", status_code, bot=bot,
+        has_openalex_key=read_key(config.openalex_key_path) is not None,
         bot_error=store.get_setting(conn, "telegram_error") if bot else None,
         accounts=auth.list_users(conn),
         stale_sources=store.stale_source_count(conn), runs=store.list_runs(conn), **context,

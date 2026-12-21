@@ -1,17 +1,32 @@
 import re
+from datetime import timedelta
 
 from .models import Category
 
 
+ARXIV = (timedelta(minutes=55), timedelta(days=5))
+OPENALEX = (timedelta(hours=5, minutes=55), timedelta(days=14))
+
+
+def schedule(query: str) -> tuple[timedelta, timedelta]:
+    """Jarak antarpengecekan, dan berapa jauh ke belakang diulang untuk data yang datang telat."""
+    return OPENALEX if query.startswith("openalex:") else ARXIV
+
+
 def build_queries(categories: list[Category]) -> list[str]:
-    """Kueri arXiv yang dibutuhkan; kategori yang memantau bidang sama berbagi satu kueri."""
+    """Kueri yang dibutuhkan; kategori yang memantau hal sama berbagi satu kueri."""
     queries = set()
     for c in categories:
+        phrases = sorted({_phrase(k.text) for k in c.keywords})
+        queries |= {f"openalex:{e.id}" for e in (*c.institutions, *c.authors)}
+        if c.institutions and not c.authors:
+            continue  # arXiv tidak punya data kampus, jadi hasilnya tidak akan pernah cocok
         if c.arxiv_fields:
             queries |= {f"cat:{field}" for field in c.arxiv_fields}
-        elif c.keywords:
-            phrases = sorted({_phrase(k.text) for k in c.keywords})
+        elif phrases:
             queries.add(" OR ".join(f'ti:"{p}" OR abs:"{p}"' for p in phrases))
+        if c.journals and phrases and not c.authors:
+            queries.add(f"openalex:search:{'|'.join(phrases)}")
     return sorted(queries)
 
 

@@ -8,8 +8,8 @@ from fastapi.responses import RedirectResponse, Response
 
 from .. import auth, notifier, store
 from ..auth import Session
-from ..models import Category, Keyword
-from ..telegram import read_token
+from ..models import Category, Entity, Keyword
+from ..keyfile import read_key
 from .deps import COOKIE, Conn, CurrentSession, Id, Settings, require_csrf, request_work, wake_worker
 from .templating import render
 
@@ -148,6 +148,8 @@ def _form_view(c: Category) -> dict:
         "excluded": ", ".join(c.excluded), "arxiv_fields": ", ".join(c.arxiv_fields),
         "threshold": str(c.threshold), "active": c.active,
         "semantic": c.semantic, "notify": c.notify, "notify_instant": c.notify_instant,
+        "institutions": [f"{e.id}|{e.name}" for e in c.institutions],
+        "authors": [f"{e.id}|{e.name}" for e in c.authors], "journals": c.journals,
     }
 
 
@@ -160,6 +162,9 @@ def _parse_form(user_id: int, view: dict) -> Category:
     def items(text: str) -> tuple[str, ...]:
         return tuple(dict.fromkeys(part.strip() for part in text.split(",") if part.strip()))
 
+    def entities(field: str) -> tuple[Entity, ...]:
+        return tuple(Entity(id, name) for id, _, name in (v.partition("|") for v in view[field]))
+
     return Category(
         id=view["id"], user_id=user_id, name=view["name"], description=view["description"],
         keywords=tuple(
@@ -169,7 +174,8 @@ def _parse_form(user_id: int, view: dict) -> Category:
         excluded=items(view["excluded"]), arxiv_fields=items(view["arxiv_fields"]),
         threshold=number("threshold", view["threshold"], "Ambang harus angka 0 sampai 100"),
         active=view["active"], semantic=view["semantic"], notify=view["notify"],
-        notify_instant=view["notify_instant"],
+        notify_instant=view["notify_instant"], journals=view["journals"],
+        institutions=entities("institutions"), authors=entities("authors"),
     )
 
 
@@ -208,7 +214,9 @@ async def _read_form(request: Request, category_id: int | None) -> dict:
            for f in ("name", "description", "excluded", "arxiv_fields", "threshold")},
         "keywords": [(t, w) for t, w in zip(texts, weights) if t.strip()],
         "active": "active" in form, "semantic": "semantic" in form, "notify": "notify" in form,
-        "notify_instant": form.get("notify_instant") == "1",
+        "notify_instant": form.get("notify_instant") == "1", "journals": "journals" in form,
+        "institutions": [str(v) for v in form.getlist("institution")],
+        "authors": [str(v) for v in form.getlist("author")],
     }
 
 
@@ -268,7 +276,7 @@ def delete_category(category_id: Id, conn: Conn, session: CurrentSession):
 # --- pengaturan ------------------------------------------------------------
 
 def settings_view(request, conn, config, session, status_code=200, **context):
-    has_bot = read_token(config.telegram_token_path) is not None
+    has_bot = read_key(config.telegram_token_path) is not None
     return render(
         request, "settings.html", status_code, tz=config.tz,
         bot=store.get_setting(conn, "telegram_bot") if has_bot else None,

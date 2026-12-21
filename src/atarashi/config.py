@@ -26,6 +26,10 @@ class Config:
     def telegram_token_path(self) -> Path:
         return self.data_dir / "telegram-token"
 
+    @property
+    def openalex_key_path(self) -> Path:
+        return self.data_dir / "openalex-key"
+
     @classmethod
     def from_env(cls) -> "Config":
         return cls(

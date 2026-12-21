@@ -6,13 +6,15 @@ from datetime import UTC, datetime, timedelta
 
 from . import taxonomy
 from .db import transaction
-from .models import Category, Keyword, MatchResult, Paper
+from .matching import normalize
+from .models import Category, Entity, Keyword, MatchResult, Paper
 from .queries import build_queries
 
 STALE_JOB = timedelta(minutes=30)
 MAX_CATEGORIES = 30  # per akun, supaya satu putaran worker tetap selesai dalam 30 menit
 _PAPER_COLUMNS = (
-    "arxiv_id", "title", "abstract", "authors", "published", "updated", "categories", "url", "doi",
+    "arxiv_id", "openalex_id", "title", "abstract", "authors", "published", "updated",
+    "categories", "url", "doi", "origins",
 )
 
 
@@ -35,27 +37,101 @@ def now_iso() -> str:
 def upsert_paper(
     conn: sqlite3.Connection, p: Paper, fresh_at: str | None = None, seen: str | None = None
 ) -> tuple[int, bool]:
-    """Simpan paper; `fresh_at` diisi jika ia ditemukan pengecekan rutin, bukan isian awal."""
-    values = (
-        p.arxiv_id, p.title, p.abstract, json.dumps(p.authors, ensure_ascii=False),
-        p.published, p.updated, json.dumps(p.categories), p.url, p.doi,
-    )
+    """Simpan atau gabungkan paper; hasilnya id dan apakah datanya berubah.
+
+    `fresh_at` diisi jika ia ditemukan pengecekan rutin, bukan isian awal.
+    """
+    p = replace(p, doi=p.doi and p.doi.lower())
     with transaction(conn):
-        old = conn.execute(
-            f"SELECT id, {', '.join(_PAPER_COLUMNS)} FROM papers WHERE arxiv_id = ?", (p.arxiv_id,)
-        ).fetchone()
-        if old is None:
+        same = _same_papers(conn, p)
+        if not same:
+            marks = ", ".join("?" * (len(_PAPER_COLUMNS) + 2))
             cur = conn.execute(
-                f"INSERT INTO papers ({', '.join(_PAPER_COLUMNS)}, first_seen, fresh_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (*values, seen or now_iso(), fresh_at),
+                f"INSERT INTO papers ({', '.join(_PAPER_COLUMNS)}, first_seen, fresh_at) VALUES ({marks})",
+                (*_values(p), seen or now_iso(), fresh_at),
             )
             return cur.lastrowid, True
-        if tuple(old)[1:] == values:
-            return old["id"], False
+        (id, old), *others = same
+        merged = old
+        for other_id, other in others:
+            merged = _merge(merged, other)
+            _absorb(conn, id, other_id)
+        merged = _merge(merged, p)
+        if merged == old and not others:
+            return id, False
         assignments = ", ".join(f"{c} = ?" for c in _PAPER_COLUMNS)
-        conn.execute(f"UPDATE papers SET {assignments} WHERE id = ?", (*values, old["id"]))
-        return old["id"], True
+        conn.execute(f"UPDATE papers SET {assignments} WHERE id = ?", (*_values(merged), id))
+        return id, True
+
+
+def _values(p: Paper) -> tuple:
+    return (
+        p.arxiv_id, p.openalex_id, p.title, p.abstract, json.dumps(p.authors, ensure_ascii=False),
+        p.published, p.updated, json.dumps(p.categories), p.url, p.doi, json.dumps(p.origins),
+    )
+
+
+def _same_papers(conn, p: Paper) -> list[tuple[int, Paper]]:
+    """Baris yang merupakan paper yang sama, baris arXiv dulu."""
+    rows = conn.execute(
+        "SELECT * FROM papers WHERE arxiv_id = ?1 OR openalex_id = ?2 OR doi = ?3"
+        " ORDER BY arxiv_id IS NULL, id", (p.arxiv_id, p.openalex_id, p.doi),
+    ).fetchall()
+    found = [_paper(r) for r in rows if _compatible(r["arxiv_id"], p.arxiv_id)]
+    return found or _same_title(conn, p)
+
+
+def _compatible(a: str | None, b: str | None) -> bool:
+    return a is None or b is None or a == b
+
+
+def _same_title(conn, p: Paper) -> list[tuple[int, Paper]]:
+    """Versi jurnal sering tidak bertaut ke arXiv, jadi dicari lewat judul, penulis, dan tahun."""
+    title = normalize(p.title)
+    if len(title.split()) < 3 or not p.authors:
+        return []
+    rows = conn.execute(
+        "SELECT * FROM papers WHERE id IN (SELECT rowid FROM papers_fts WHERE papers_fts MATCH ? LIMIT 20)"
+        " ORDER BY arxiv_id IS NULL, id", (f'title : "{title}"',),
+    ).fetchall()
+
+    def key(x: Paper):
+        return normalize(x.title), normalize(x.authors[0]).split()[-1:] if x.authors else None
+
+    return [
+        (id, old) for id, old in map(_paper, rows)
+        if key(old) == key(p) and _compatible(old.arxiv_id, p.arxiv_id)
+        and abs(int(old.published[:4]) - int(p.published[:4])) <= 1
+    ][:1]
+
+
+def _merge(old: Paper, new: Paper) -> Paper:
+    """Data arXiv menang; `categories` terisi berarti datanya dari arXiv."""
+    if new.categories:
+        base = new
+    elif old.categories or (old.openalex_id and new.openalex_id and old.openalex_id != new.openalex_id):
+        base = old  # versi lain dari karya yang sama di OpenAlex tidak boleh saling menimpa
+    else:
+        base = new
+    arxiv_id = old.arxiv_id or new.arxiv_id
+    return replace(
+        base, arxiv_id=arxiv_id, openalex_id=old.openalex_id or new.openalex_id,
+        doi=(new.doi or old.doi) if base is new else (old.doi or new.doi),
+        url=f"https://arxiv.org/abs/{arxiv_id}" if arxiv_id else base.url,
+        origins=tuple(sorted({*old.origins, *new.origins})),
+    )
+
+
+def _absorb(conn, id: int, other_id: int) -> None:
+    """Pindahkan milik pengguna dari baris dobel, lalu hapus baris itu."""
+    conn.execute(
+        "INSERT INTO paper_states SELECT user_id, ?, read, saved FROM paper_states WHERE paper_id = ?"
+        " ON CONFLICT DO UPDATE SET read = max(read, excluded.read), saved = max(saved, excluded.saved)",
+        (id, other_id),
+    )
+    for table in ("matches", "notifications", "feedback"):
+        conn.execute(f"UPDATE OR IGNORE {table} SET paper_id = ? WHERE paper_id = ?", (id, other_id))
+    conn.execute("DELETE FROM papers WHERE id = ?", (other_id,))
 
 
 def mark_fresh(conn, paper_id: int, moment: str, last_check: str) -> None:
@@ -70,6 +146,7 @@ def _paper(r: sqlite3.Row) -> tuple[int, Paper]:
     return r["id"], Paper(
         r["arxiv_id"], r["title"], r["abstract"], tuple(json.loads(r["authors"])),
         r["published"], r["updated"], tuple(json.loads(r["categories"])), r["url"], r["doi"],
+        r["openalex_id"], tuple(json.loads(r["origins"])),
     )
 
 
@@ -173,6 +250,7 @@ def _paper_dicts(conn, user_id: int, rows) -> list[dict]:
     papers = []
     for r in rows:
         d = dict(r)
+        del d["origins"]
         d.update(
             authors=json.loads(r["authors"]), categories=json.loads(r["categories"]),
             read=bool(r["read"]), saved=bool(r["saved"]), matches=[],
@@ -196,7 +274,8 @@ def purge_unmatched(conn, days: int = 90) -> int:
     return conn.execute(
         "DELETE FROM papers WHERE first_seen < ?"
         " AND id NOT IN (SELECT paper_id FROM paper_states WHERE saved = 1)"
-        " AND id NOT IN (SELECT paper_id FROM matches)",
+        " AND id NOT IN (SELECT paper_id FROM matches)"
+        " AND id NOT IN (SELECT paper_id FROM feedback)",
         (iso(datetime.now(UTC) - timedelta(days=days)),),
     ).rowcount
 
@@ -211,8 +290,14 @@ def _validate(c: Category) -> None:
         raise InvalidCategory("name", "Nama wajib diisi, maksimal 80 karakter")
     if len(c.description) > 2000:
         raise InvalidCategory("description", "Deskripsi maksimal 2000 karakter")
-    if not c.keywords and not c.arxiv_fields:
-        raise InvalidCategory("keywords", "Isi minimal satu kata kunci atau bidang arXiv")
+    if not (c.keywords or c.arxiv_fields or c.institutions or c.authors):
+        raise InvalidCategory("keywords", "Isi minimal satu kata kunci, bidang arXiv, kampus, atau penulis")
+    for field, letter, entities in (("institutions", "I", c.institutions), ("authors", "A", c.authors)):
+        if len(entities) > 20:
+            raise InvalidCategory(field, "Maksimal 20 kampus dan 20 penulis per kategori")
+        for e in entities:
+            if not re.fullmatch(rf"{letter}[0-9]{{1,15}}", e.id) or not e.name.strip() or len(e.name) > 200:
+                raise InvalidCategory(field, "Pilih kampus dan penulis dari hasil pencarian")
     for k in c.keywords:
         if not has_word(k.text) or len(k.text) > 100:
             raise InvalidCategory("keywords", f"Kata kunci tidak valid: {k.text!r}")
@@ -234,13 +319,17 @@ def _validate(c: Category) -> None:
 def _cleaned(c: Category) -> Category:
     _validate(c)
     # Pencocokan membedakan huruf besar, jadi "cs.ro" disimpan sebagai "cs.RO".
-    return replace(c, arxiv_fields=tuple(dict.fromkeys(map(taxonomy.canonical, c.arxiv_fields))))
+    return replace(
+        c, arxiv_fields=tuple(dict.fromkeys(map(taxonomy.canonical, c.arxiv_fields))),
+        institutions=tuple({e.id: e for e in c.institutions}.values()),
+        authors=tuple({e.id: e for e in c.authors}.values()),
+    )
 
 
 def save_category(conn, c: Category) -> int:
     c = _cleaned(c)
     values = (c.name.strip(), c.description, c.threshold, c.active, c.semantic, c.notify_instant,
-              c.notify, now_iso())
+              c.journals, c.notify, now_iso())
     try:
         with transaction(conn):
             if c.id is None:
@@ -251,23 +340,25 @@ def save_category(conn, c: Category) -> int:
                     raise InvalidCategory("name", f"Maksimal {MAX_CATEGORIES} kategori per akun")
                 cid = conn.execute(
                     "INSERT INTO categories (name, description, threshold, active, semantic,"
-                    " notify_instant, notify_since, user_id)"
-                    " VALUES (?, ?, ?, ?, ?, ?, iif(?, ?, NULL), ?)", (*values, c.user_id),
+                    " notify_instant, journals, notify_since, user_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, iif(?, ?, NULL), ?)", (*values, c.user_id),
                 ).lastrowid
             else:
                 cid = c.id
                 conn.execute(
                     "UPDATE categories SET name = ?, description = ?, threshold = ?, active = ?,"
-                    " semantic = ?, notify_instant = ?,"
+                    " semantic = ?, notify_instant = ?, journals = ?,"
                     " notify_since = iif(?, COALESCE(notify_since, ?), NULL)"
                     " WHERE id = ? AND user_id = ?", (*values, cid, c.user_id),
                 )
                 conn.execute("DELETE FROM category_rules WHERE category_id = ?", (cid,))
-            rules = [("keyword", k.text, k.weight) for k in c.keywords]
-            rules += [("excluded", text, None) for text in c.excluded]
-            rules += [("arxiv_field", field, None) for field in c.arxiv_fields]
+            rules = [("keyword", k.text, k.weight, None) for k in c.keywords]
+            rules += [("excluded", text, None, None) for text in c.excluded]
+            rules += [("arxiv_field", field, None, None) for field in c.arxiv_fields]
+            rules += [("institution", e.id, None, e.name.strip()) for e in c.institutions]
+            rules += [("author", e.id, None, e.name.strip()) for e in c.authors]
             conn.executemany(
-                "INSERT INTO category_rules (category_id, kind, value, weight) VALUES (?, ?, ?, ?)",
+                "INSERT INTO category_rules (category_id, kind, value, weight, label) VALUES (?, ?, ?, ?, ?)",
                 [(cid, *rule) for rule in rules],
             )
             return cid
@@ -296,6 +387,9 @@ def list_categories(
             arxiv_fields=tuple(r["value"] for r in values(c["id"], "arxiv_field")),
             threshold=c["threshold"], active=bool(c["active"]), semantic=bool(c["semantic"]),
             notify=c["notify_since"] is not None, notify_instant=bool(c["notify_instant"]),
+            institutions=tuple(Entity(r["value"], r["label"]) for r in values(c["id"], "institution")),
+            authors=tuple(Entity(r["value"], r["label"]) for r in values(c["id"], "author")),
+            journals=bool(c["journals"]),
         )
         for c in conn.execute(
             "SELECT c.* FROM categories c JOIN users u ON u.id = c.user_id"
@@ -368,6 +462,8 @@ def enqueue_preview(conn, c: Category) -> int:
 def preview_category(payload: str) -> Category:
     d = json.loads(payload)
     d["keywords"] = tuple(Keyword(**k) for k in d["keywords"])
+    for kind in ("institutions", "authors"):
+        d[kind] = tuple(Entity(**e) for e in d[kind])
     return Category(**{**d, "excluded": tuple(d["excluded"]), "arxiv_fields": tuple(d["arxiv_fields"])})
 
 
@@ -522,8 +618,8 @@ def get_profile(conn, category_id: int | None) -> dict | None:
 
 def save_profile(conn, category_id: int, p: dict) -> None:
     conn.execute(
-        "INSERT OR REPLACE INTO category_profiles VALUES (?, ?, ?, ?, ?, ?)",
-        (category_id, p["source"], p["vector"], p["mean"], p["std"], p["corpus"]),
+        "INSERT OR REPLACE INTO category_profiles VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (category_id, p["source"], p["topic"], p["feedback"], p["vector"], p["mean"], p["std"], p["corpus"]),
     )
 
 
@@ -535,8 +631,13 @@ def _stale(source: dict) -> bool:
 def status(conn, user_id: int) -> dict:
     """Keadaan untuk satu akun; `stale` berarti sumbernya tanpa sukses lebih dari 24 jam."""
     # Kueri memuat kata kunci, jadi kueri akun lain tidak boleh ikut tampil.
-    queries = set(build_queries(list_categories(conn, user_id, active_only=True)))
-    sources = [s for s in source_states(conn) if s["query"] in queries]
+    categories = list_categories(conn, user_id, active_only=True)
+    names = {f"openalex:{e.id}": e.name for c in categories for e in (*c.institutions, *c.authors)}
+    queries = set(build_queries(categories))
+    sources = [
+        s | {"label": names.get(s["query"], s["query"]).replace("openalex:search:", "di luar arXiv: ")}
+        for s in source_states(conn) if s["query"] in queries
+    ]
     last = conn.execute(
         "SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1"
     ).fetchone()

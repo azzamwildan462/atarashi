@@ -11,6 +11,7 @@ FIX = Path(__file__).parent / "fixtures"
 V1 = (FIX / "schema_v1.sql").read_text()
 V2 = (FIX / "schema_v2.sql").read_text()
 V3 = (FIX / "schema_v3.sql").read_text()
+V4 = (FIX / "schema_v4.sql").read_text()
 
 
 def test_single_user_database_becomes_superadmin_account(tmp_path):
@@ -44,7 +45,7 @@ def test_single_user_database_becomes_superadmin_account(tmp_path):
     connect(path).close()  # migrasi tidak dijalankan dua kali
 
 
-@pytest.mark.parametrize("version,script", [(1, V1), (2, V2), (3, V3)])
+@pytest.mark.parametrize("version,script", [(1, V1), (2, V2), (3, V3), (4, V4)])
 def test_fresh_and_migrated_schema_are_the_same(tmp_path, version, script):
     old = sqlite3.connect(tmp_path / "old.db")
     old.executescript(f"{script}PRAGMA user_version = {version};")
@@ -76,3 +77,29 @@ def test_version_2_keeps_jobs_and_matches(tmp_path):
     assert list_categories(conn)[0].semantic is True
     assert list_papers(conn, 1)[0][0]["matches"][0]["similarity"] is None
     assert conn.execute("SELECT id, kind, category_id FROM jobs").fetchall()[0][:] == (5, "refresh_category", 3)
+
+
+def test_version_4_papers_survive_rebuild(tmp_path):
+    path = tmp_path / "a.db"
+    old = sqlite3.connect(path)
+    old.executescript(V4 + """
+      INSERT INTO users VALUES (1,'admin','!','superadmin',1,'2026-12-18T00:00:00Z');
+      INSERT INTO categories VALUES (3,1,'Motion','',50,1,1,NULL,0);
+      INSERT INTO category_rules VALUES (1,3,'keyword','motion planning',3);
+      INSERT INTO papers VALUES (7,'2612.00001','Judul unik','Abstrak','["A"]','2026-12-18T00:00:00Z',
+        '2026-12-18T00:00:00Z','["cs.RO"]','https://arxiv.org/abs/2612.00001','10.1/ABC','2026-12-18T00:00:00Z',NULL);
+      INSERT INTO matches VALUES (7,3,100,'[]',NULL);
+      INSERT INTO paper_states VALUES (1,7,1,1);
+      INSERT INTO embeddings VALUES (7,x'00');
+      PRAGMA user_version = 4;""")
+    old.close()
+    conn = connect(path)
+    [p] = list_papers(conn, 1, q="unik")[0]
+    assert (p["read"], p["saved"], p["doi"], len(p["matches"])) == (True, True, "10.1/abc", 1)
+    assert conn.execute("SELECT count(*) FROM embeddings").fetchone()[0] == 1
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    conn.execute("UPDATE papers SET title = 'Ganti'")
+    assert list_papers(conn, 1, q="unik")[0] == [] and list_papers(conn, 1, q="ganti")[0]
+    assert conn.execute("SELECT count(*) FROM embeddings").fetchone()[0] == 0  # trigger ikut dibuat ulang
+    conn.execute("DELETE FROM papers")
+    assert conn.execute("SELECT count(*) FROM matches").fetchone()[0] == 0

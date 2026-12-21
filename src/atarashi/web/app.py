@@ -8,7 +8,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..config import Config
 from ..store import InvalidCategory
-from . import accounts, api, pages, telegram
+from . import accounts, api, pages, sources, telegram
 from .templating import make_templates, render
 
 HEADERS = {
@@ -50,6 +50,9 @@ def create_app(config: Config) -> FastAPI:
     app.include_router(api.router)
     app.include_router(accounts.me)
     app.include_router(accounts.api)
+    app.include_router(sources.api)
+    app.include_router(sources.pages)
+    app.include_router(sources.key_pages)
     app.include_router(telegram.bot)
     app.include_router(telegram.link)
     app.include_router(accounts.pages)

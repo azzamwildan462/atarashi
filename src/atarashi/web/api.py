@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import store
-from ..models import Category, Keyword
+from ..models import Category, Entity, Keyword
 from .deps import Conn, CurrentSession, Id, Settings, require_csrf, request_work, wake_worker
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_csrf)])
@@ -16,6 +16,12 @@ router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_csrf)])
 class KeywordBody(BaseModel):
     text: str
     weight: int = 1
+
+
+class EntityBody(BaseModel):
+    """Kampus atau penulis dari /lookup."""
+    id: str
+    name: str
 
 
 class CategoryBody(BaseModel):
@@ -29,6 +35,9 @@ class CategoryBody(BaseModel):
     semantic: bool = True
     notify: bool = True
     notify_instant: bool = False
+    institutions: list[EntityBody] = Field([], max_length=20)
+    authors: list[EntityBody] = Field([], max_length=20)
+    journals: bool = False
 
 
 class CategoryPatch(BaseModel):
@@ -42,6 +51,9 @@ class CategoryPatch(BaseModel):
     semantic: bool | None = None
     notify: bool | None = None
     notify_instant: bool | None = None
+    institutions: list[EntityBody] | None = Field(None, max_length=20)
+    authors: list[EntityBody] | None = Field(None, max_length=20)
+    journals: bool | None = None
 
 
 class StateBody(BaseModel):
@@ -54,6 +66,9 @@ def _fields(body: BaseModel) -> dict:
     values = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     if "keywords" in values:
         values["keywords"] = tuple(Keyword(k["text"], k.get("weight", 1)) for k in values["keywords"])
+    for name in ("institutions", "authors"):
+        if name in values:
+            values[name] = tuple(Entity(**e) for e in values[name])
     for name in ("excluded", "arxiv_fields"):
         if name in values:
             values[name] = tuple(values[name])

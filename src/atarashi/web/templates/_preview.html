@@ -1,8 +1,8 @@
 {% if error %}<p class="error" role="alert">{{ error }}</p>
 {% elif job_id %}<p class="notice" role="status" hx-get="/categories/preview/{{ job_id }}" hx-trigger="every 2s" hx-swap="outerHTML">Menguji filter…</p>
-{% elif not r.checked %}<p class="notice" role="status">Belum ada paper tersimpan untuk bidang ini, jadi belum bisa diuji. Simpan dulu; paper 30 hari terakhir akan diambil.</p>
+{% elif not r.checked or (r.unfetched and not r.count) %}<p class="notice" role="status">Sumber untuk kategori ini belum pernah diambil, jadi belum bisa diuji. Simpan dulu; paper 30 hari terakhir akan diambil.</p>
 {% else %}<div class="preview" role="status">
-  <p><b>{{ r.count }} cocok</b> dari {{ r.checked }} paper tersimpan dalam 30 hari terakhir, sekitar {{ ("%.1f" | format(r.per_day)) | replace(".", ",") }} per hari.{% if not r.semantic %} Hanya kata kunci yang dinilai.{% endif %}</p>
+  <p><b>{{ r.count }} cocok</b> dari {{ r.checked }} paper tersimpan dalam 30 hari terakhir, sekitar {{ ("%.1f" | format(r.per_day)) | replace(".", ",") }} per hari.{% if not r.semantic %} Hanya kata kunci yang dinilai.{% endif %}{% if r.unfetched %} Sebagian sumbernya belum pernah diambil, jadi hasil sebenarnya bisa lebih banyak.{% endif %}</p>
   <ul>{% for m in r.papers %}<li>{{ m.title }} <span class="score">skor {{ m.score }}</span><span class="meta">{% include "_reason.html" %}</span></li>{% endfor %}</ul>
   {% if r.count > r.papers | length %}<p class="meta">Menampilkan {{ r.papers | length }} terbaru.</p>{% endif %}
 </div>{% endif %}

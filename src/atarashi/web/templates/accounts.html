@@ -29,6 +29,15 @@
       <button class="primary">Buat akun</button></form>
   </section>
   <section>
+    <h2>Key OpenAlex</h2>
+    <p>Opsional. Tanpa key, pencarian kampus dan penulis memakai jatah gratis bersama per alamat internet. Key gratis dari <a href="https://openalex.org/settings/api" target="_blank" rel="noopener noreferrer">openalex.org</a> memberi jatah sepuluh kali lebih besar.</p>
+    {% if has_openalex_key %}<p>Key terpasang.</p>
+    <form method="post" action="/accounts/openalex/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Hapus key</button></form>{% endif %}
+    <form method="post" action="/accounts/openalex" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>{{ "Ganti key" if has_openalex_key else "Key" }} <input type="password" name="key" autocomplete="off" maxlength="200" required></label>
+      <button>Simpan key</button></form>
+  </section>
+  <section>
     <h2>Bot Telegram</h2>
     {% if bot_error %}<p class="notice bad" role="alert">Pengecekan terakhir gagal: {{ bot_error }}.</p>{% endif %}
     {% if bot %}<p>Memakai @{{ bot }}. Tiap akun menghubungkan Telegram-nya sendiri di Pengaturan.</p>

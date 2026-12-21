@@ -1,0 +1,571 @@
+{
+ "meta": {
+  "count": 3,
+  "next_cursor": null
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W7252818029",
+   "doi": "https://doi.org/10.48550/arxiv.2612.27835",
+   "display_name": "Human-LLM Co-Optimization of Graph-Structured Prompts for Generative Design",
+   "publication_date": "2026-12-17",
+   "type": "preprint",
+   "authorships": [
+    {
+     "author": {
+      "id": "https://openalex.org/A5169533081",
+      "display_name": "Jingjing Qiu"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I35440088",
+       "display_name": "ETH Zurich",
+       "lineage": [
+        "https://openalex.org/I2799323385",
+        "https://openalex.org/I35440088"
+       ]
+      }
+     ]
+    },
+    {
+     "author": {
+      "id": "https://openalex.org/A5030620792",
+      "display_name": "Yi-Chi Liao"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I16733864",
+       "display_name": "National Taiwan University",
+       "lineage": [
+        "https://openalex.org/I16733864"
+       ]
+      },
+      {
+       "id": "https://openalex.org/I35440088",
+       "display_name": "ETH Zurich",
+       "lineage": [
+        "https://openalex.org/I2799323385",
+        "https://openalex.org/I35440088"
+       ]
+      }
+     ]
+    },
+    {
+     "author": {
+      "id": "https://openalex.org/A5046815740",
+      "display_name": "Christian Holz"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I35440088",
+       "display_name": "ETH Zurich",
+       "lineage": [
+        "https://openalex.org/I2799323385",
+        "https://openalex.org/I35440088"
+       ]
+      }
+     ]
+    }
+   ],
+   "abstract_inverted_index": {
+    "Prompts": [
+     0
+    ],
+    "are": [
+     1
+    ],
+    "the": [
+     2,
+     91,
+     98,
+     153
+    ],
+    "primary": [
+     3
+    ],
+    "interface": [
+     4
+    ],
+    "to": [
+     5,
+     94,
+     144,
+     157
+    ],
+    "steer": [
+     6
+    ],
+    "generative": [
+     7,
+     112
+    ],
+    "models,": [
+     8
+    ],
+    "yet": [
+     9
+    ],
+    "crafting": [
+     10
+    ],
+    "effective": [
+     11
+    ],
+    "ones": [
+     12
+    ],
+    "is": [
+     13,
+     61
+    ],
+    "difficult,": [
+     14
+    ],
+    "especially": [
+     15
+    ],
+    "for": [
+     16,
+     75
+    ],
+    "complex": [
+     17
+    ],
+    "tasks": [
+     18,
+     34
+    ],
+    "like": [
+     19
+    ],
+    "webpage": [
+     20,
+     118
+    ],
+    "design": [
+     21,
+     141
+    ],
+    "or": [
+     22
+    ],
+    "creative": [
+     23
+    ],
+    "writing": [
+     24
+    ]
+   },
+   "primary_location": {
+    "landing_page_url": "https://arxiv.org/abs/2612.27835"
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://arxiv.org/abs/2612.27835"
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W7159036332",
+   "doi": "https://doi.org/10.1051/0004-6361/202660687",
+   "display_name": "Euclid. XII. Refining input galaxy shape distributions for shear calibration simulations",
+   "publication_date": "2026-12-21",
+   "type": "article",
+   "authorships": [
+    {
+     "author": {
+      "id": "https://openalex.org/A5101528736",
+      "display_name": "H. Jansen"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I190249584",
+       "display_name": "Universität Innsbruck",
+       "lineage": [
+        "https://openalex.org/I190249584"
+       ]
+      }
+     ]
+    },
+    {
+     "author": {
+      "id": "https://openalex.org/A5042427152",
+      "display_name": "Nicolas Martinet"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I1294671590",
+       "display_name": "Centre National de la Recherche Scientifique",
+       "lineage": [
+        "https://openalex.org/I1294671590"
+       ]
+      },
+      {
+       "id": "https://openalex.org/I21491767",
+       "display_name": "Aix-Marseille Université",
+       "lineage": [
+        "https://openalex.org/I21491767"
+       ]
+      },
+      {
+       "id": "https://openalex.org/I4210097422",
+       "display_name": "Laboratoire d’Astrophysique de Marseille",
+       "lineage": [
+        "https://openalex.org/I1294671590",
+        "https://openalex.org/I21491767",
+        "https://openalex.org/I2799535048",
+        "https://openalex.org/I4210097422",
+        "https://openalex.org/I4210148025"
+       ]
+      }
+     ]
+    },
+    {
+     "author": {
+      "id": "https://openalex.org/A5024253180",
+      "display_name": "Sebastian Grandis"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I190249584",
+       "display_name": "Universität Innsbruck",
+       "lineage": [
+        "https://openalex.org/I190249584"
+       ]
+      }
+     ]
+    }
+   ],
+   "abstract_inverted_index": {
+    "The": [
+     0,
+     77,
+     124,
+     156
+    ],
+    "Euclid": [
+     1,
+     106,
+     139
+    ],
+    "Wide": [
+     2
+    ],
+    "Survey": [
+     3
+    ],
+    "(EWS)": [
+     4
+    ],
+    "will": [
+     5,
+     25
+    ],
+    "cover": [
+     6
+    ],
+    "the": [
+     7,
+     10,
+     18,
+     45,
+     58,
+     67,
+     89,
+     110,
+     115,
+     119,
+     164,
+     168,
+     172,
+     176,
+     184,
+     188,
+     191,
+     194,
+     200,
+     210,
+     217,
+     221,
+     230,
+     236,
+     255,
+     263,
+     266,
+     279,
+     283,
+     287
+    ],
+    "majority": [
+     8
+    ],
+    "of": [
+     9,
+     30,
+     44,
+     47,
+     69,
+     100,
+     141,
+     251,
+     265,
+     291
+    ],
+    "extragalactic": [
+     11
+    ],
+    "sky": [
+     12
+    ],
+    "with": [
+     13,
+     144,
+     220,
+     286
+    ],
+    "a": [
+     14,
+     27,
+     142,
+     226,
+     249
+    ],
+    "resolution": [
+     15
+    ],
+    "similar": [
+     16
+    ],
+    "to": [
+     17,
+     37,
+     72,
+     82,
+     87,
+     97,
+     113,
+     152,
+     199,
+     235,
+     269
+    ],
+    "Hubble": [
+     19
+    ],
+    "Space": [
+     20
+    ],
+    "Telescope.": [
+     21
+    ],
+    "This": [
+     22,
+     241
+    ],
+    "unprecedented": [
+     23
+    ],
+    "dataset": [
+     24
+    ]
+   },
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.1051/0004-6361/202660687"
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.1051/0004-6361/202660687"
+    },
+    {
+     "landing_page_url": "https://arxiv.org/abs/2604.26684"
+    },
+    {
+     "landing_page_url": "https://hal.science/hal-05613064v1"
+    },
+    {
+     "landing_page_url": "http://cds.cern.ch/record/2960536"
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W7252999143",
+   "doi": "https://doi.org/10.1021/jacs.6c18735",
+   "display_name": "Interrogating Site-Dependent Glycan Function in Intact Protein Assemblies by Limited Deglycosylation and Native Ion Mobility-Mass Spectrometry",
+   "publication_date": "2026-12-19",
+   "type": "article",
+   "authorships": [
+    {
+     "author": {
+      "id": "https://openalex.org/A5030512165",
+      "display_name": "Yuye Zhou"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I35440088",
+       "display_name": "ETH Zurich",
+       "lineage": [
+        "https://openalex.org/I2799323385",
+        "https://openalex.org/I35440088"
+       ]
+      },
+      {
+       "id": "https://openalex.org/I86987016",
+       "display_name": "KTH Royal Institute of Technology",
+       "lineage": [
+        "https://openalex.org/I86987016"
+       ]
+      }
+     ]
+    },
+    {
+     "author": {
+      "id": "https://openalex.org/A5081324987",
+      "display_name": "Congrui Tan"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I35440088",
+       "display_name": "ETH Zurich",
+       "lineage": [
+        "https://openalex.org/I2799323385",
+        "https://openalex.org/I35440088"
+       ]
+      }
+     ]
+    },
+    {
+     "author": {
+      "id": "https://openalex.org/A5026346959",
+      "display_name": "Julian Alexander Harrison"
+     },
+     "institutions": [
+      {
+       "id": "https://openalex.org/I35440088",
+       "display_name": "ETH Zurich",
+       "lineage": [
+        "https://openalex.org/I2799323385",
+        "https://openalex.org/I35440088"
+       ]
+      }
+     ]
+    }
+   ],
+   "abstract_inverted_index": {
+    "Glycosylation": [
+     0
+    ],
+    "plays": [
+     1
+    ],
+    "critical": [
+     2,
+     162
+    ],
+    "roles": [
+     3,
+     12
+    ],
+    "in": [
+     4,
+     129,
+     169
+    ],
+    "protein": [
+     5,
+     52,
+     202
+    ],
+    "stability": [
+     6,
+     48,
+     191
+    ],
+    "and": [
+     7,
+     35,
+     46,
+     89,
+     121,
+     143,
+     155,
+     181,
+     195
+    ],
+    "assembly,": [
+     8
+    ],
+    "yet": [
+     9
+    ],
+    "the": [
+     10,
+     50,
+     58,
+     66,
+     130,
+     161,
+     165,
+     171
+    ],
+    "structural": [
+     11,
+     147
+    ],
+    "of": [
+     13,
+     101,
+     164
+    ],
+    "individual": [
+     14
+    ],
+    "glycans": [
+     15,
+     114,
+     119,
+     168
+    ],
+    "remain": [
+     16
+    ],
+    "difficult": [
+     17
+    ],
+    "to": [
+     18,
+     21,
+     38,
+     43
+    ],
+    "investigate": [
+     19
+    ],
+    "due": [
+     20
+    ],
+    "glycan": [
+     22,
+     41,
+     110,
+     139,
+     187,
+     199
+    ],
+    "heterogeneity.": [
+     23
+    ],
+    "Here,": [
+     24
+    ]
+   },
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.1021/jacs.6c18735"
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.1021/jacs.6c18735"
+    }
+   ]
+  }
+ ]
+}

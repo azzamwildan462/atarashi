@@ -9,8 +9,8 @@
     <h2>Sumber</h2>
     {% include "_progress.html" %}
     {% if status.sources %}
-    <div class="scroll"><table><thead><tr><th>Kueri arXiv</th><th>Sukses terakhir</th><th>Status</th></tr></thead><tbody>
-      {% for s in status.sources %}<tr><td>{{ s.query }}</td><td>{{ s.last_success | moment }}</td><td>{% if s.error %}<span class="bad">Gagal: {{ s.error }}</span>{% else %}OK{% endif %}</td></tr>{% endfor %}
+    <div class="scroll"><table><thead><tr><th>Sumber</th><th>Sukses terakhir</th><th>Status</th></tr></thead><tbody>
+      {% for s in status.sources %}<tr><td>{{ s.label }}</td><td>{{ s.last_success | moment }}</td><td>{% if s.error %}<span class="bad">Gagal: {{ s.error }}</span>{% else %}OK{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
     {% else %}<p>Belum ada sumber yang dicek.</p>{% endif %}
     {% if status.semantic_error %}<p class="notice" role="status">Mode hemat: hanya kata kunci yang dipakai. {{ status.semantic_error }}.</p>

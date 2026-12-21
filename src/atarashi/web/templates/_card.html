@@ -1,6 +1,6 @@
 <article class="card{% if p.read %} read{% endif %}">
   <h2>{% if p.url.startswith(("https://", "http://")) %}<a href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.title }}</a>{% else %}{{ p.title }}{% endif %}</h2>
-  <p class="meta">{{ p.authors | authors }} · arXiv · {{ p.published | date }}</p>
+  <p class="meta">{{ p.authors | authors }} · {{ "arXiv" if p.arxiv_id else "OpenAlex" }} · {{ p.published | date }}</p>
   {% if p.abstract | length > 300 %}
   <details><summary>{{ p.abstract | truncate(300, false, "…", 0) }}</summary><p>{{ p.abstract }}</p></details>
   {% else %}<p>{{ p.abstract }}</p>{% endif %}

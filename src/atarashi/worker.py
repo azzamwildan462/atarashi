@@ -12,13 +12,11 @@ from . import store
 from .arxiv import SourceError
 from .db import transaction
 from .embedder import MODEL_NAME, EmbedderUnavailable
-from .matching import has_topic, match
+from .matching import has_topic, in_field, match
 from .models import Category, Paper
-from .queries import build_queries
+from .queries import build_queries, schedule
 from .store import iso
 
-INTERVAL = timedelta(minutes=55)
-OVERLAP = timedelta(days=5)   # arXiv mengumumkan paper beberapa hari setelah tanggal submit
 MAX_WINDOW = timedelta(days=30)
 EMBED_BATCH = 32
 EMBED_BUDGET = 15 * 60  # detik per putaran; sisanya dilanjutkan putaran berikutnya
@@ -78,7 +76,7 @@ class _Run:
 
     def _due(self, query: str) -> bool:
         last = self._state(query).get("last_success")
-        return last is None or last <= iso(self.now - INTERVAL)
+        return last is None or last <= iso(self.now - schedule(query)[0])
 
     def _drain_jobs(self) -> None:
         while job := store.next_job(self.conn):
@@ -195,7 +193,7 @@ class _Run:
         others = _unpack(store.corpus_vectors(self.conn, category.arxiv_fields))
         scores = others @ _unpack([vector])[0]
         return {
-            "source": _source(category), "vector": vector, "corpus": size,
+            "source": _source(category), "topic": vector, "feedback": "", "vector": vector, "corpus": size,
             "mean": float(scores.mean()), "std": max(float(scores.std()), 1e-3),
         }
 
@@ -205,11 +203,10 @@ class _Run:
             size = store.corpus_size(self.conn, category.arxiv_fields)
             profile = self._build_profile(category, size, None)
         since, found, checked, oldest = iso(self.now - MAX_WINDOW), [], 0, iso(self.now)
-        fields = set(category.arxiv_fields)
         for batch in store.iter_papers(self.conn, since=since):
             z = _z_scores(store.get_embeddings(self.conn, [i for i, _ in batch]), profile)
             for paper_id, paper in batch:
-                if fields and not fields & set(paper.categories):
+                if not in_field(paper, category):
                     continue
                 checked, oldest = checked + 1, min(oldest, paper.published)
                 if result := match(paper, category, z.get(paper_id)):
@@ -219,6 +216,7 @@ class _Run:
         return {
             "count": len(found), "checked": checked, "per_day": round(len(found) / days, 1),
             "semantic": profile is not None,
+            "unfetched": any(not self._state(q).get("watermark") for q in build_queries([category])),
             "papers": [
                 {"title": title, "score": m.score, "matched": m.matched, "similarity": m.similarity}
                 for _, title, m in found[:15]
@@ -235,7 +233,7 @@ class _Run:
             watermark = self._state(query).get("watermark")
             if watermark:
                 seen = datetime.strptime(watermark, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-                since = max(since, seen - OVERLAP)
+                since = max(since, seen - schedule(query)[1])
             try:
                 for page in self.client.fetch(query, since, self.now):
                     self._save_page(page, watermark)

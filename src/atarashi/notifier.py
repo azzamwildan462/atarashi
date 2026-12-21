@@ -194,5 +194,5 @@ def _alert_sources(conn, telegram, user_id: int) -> None:
     if not failing:
         return
     send(conn, telegram, user_id,
-         f"{len(failing)} sumber arXiv belum berhasil dicek lebih dari 24 jam. Lihat Pengaturan di Atarashi.")
+         f"{len(failing)} sumber belum berhasil dicek lebih dari 24 jam. Lihat Pengaturan di Atarashi.")
     conn.executemany("INSERT INTO source_alerts VALUES (?, ?)", [(user_id, q) for q in failing])

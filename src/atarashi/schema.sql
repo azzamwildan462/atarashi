@@ -10,19 +10,22 @@ CREATE UNIQUE INDEX one_superadmin ON users (role) WHERE role = 'superadmin';
 
 CREATE TABLE papers (
   id INTEGER PRIMARY KEY,
-  arxiv_id TEXT NOT NULL UNIQUE,
+  arxiv_id TEXT UNIQUE,
+  openalex_id TEXT UNIQUE,
   title TEXT NOT NULL,
   abstract TEXT NOT NULL,
   authors TEXT NOT NULL,      -- JSON
   published TEXT NOT NULL,
   updated TEXT NOT NULL,
-  categories TEXT NOT NULL,   -- JSON
+  categories TEXT NOT NULL,   -- JSON bidang arXiv; kosong jika belum datang dari arXiv
   url TEXT NOT NULL,
-  doi TEXT,
+  doi TEXT,                   -- huruf kecil, tanpa https://doi.org/
+  origins TEXT NOT NULL DEFAULT '[]', -- JSON ID OpenAlex penulis dan kampus
   first_seen TEXT NOT NULL,
   fresh_at TEXT               -- ditemukan pengecekan rutin; kosong = isian awal 30 hari
 );
 CREATE INDEX papers_by_date ON papers (published DESC, id DESC);
+CREATE INDEX papers_by_doi ON papers (doi);
 
 CREATE VIRTUAL TABLE papers_fts USING fts5(title, abstract, authors);
 CREATE TRIGGER papers_fts_insert AFTER INSERT ON papers BEGIN
@@ -47,14 +50,16 @@ CREATE TABLE categories (
   semantic INTEGER NOT NULL DEFAULT 1,
   notify_since TEXT,         -- kosong = notifikasi mati
   notify_instant INTEGER NOT NULL DEFAULT 0,
+  journals INTEGER NOT NULL DEFAULT 0,
   UNIQUE (user_id, name)
 );
 CREATE TABLE category_rules (
   id INTEGER PRIMARY KEY,
   category_id INTEGER NOT NULL REFERENCES categories (id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('keyword', 'excluded', 'arxiv_field')),
+  kind TEXT NOT NULL CHECK (kind IN ('keyword', 'excluded', 'arxiv_field', 'institution', 'author')),
   value TEXT NOT NULL,
-  weight INTEGER
+  weight INTEGER,
+  label TEXT                  -- nama kampus atau penulis untuk ID di `value`
 );
 CREATE INDEX rules_by_category ON category_rules (category_id);
 
@@ -79,7 +84,9 @@ END;
 CREATE TABLE category_profiles (
   category_id INTEGER PRIMARY KEY REFERENCES categories (id) ON DELETE CASCADE,
   source TEXT NOT NULL,     -- teks asal vektor, untuk tahu kapan harus dihitung ulang
-  vector BLOB NOT NULL,
+  topic BLOB NOT NULL,      -- vektor teks itu sendiri
+  feedback TEXT NOT NULL,   -- sidik jari feedback yang sudah dipakai
+  vector BLOB NOT NULL,     -- topik yang sudah digeser feedback
   mean REAL NOT NULL,
   std REAL NOT NULL,
   corpus INTEGER NOT NULL
@@ -163,3 +170,21 @@ CREATE TABLE source_alerts (
   query TEXT NOT NULL REFERENCES source_state (query) ON DELETE CASCADE,
   PRIMARY KEY (user_id, query)
 ) WITHOUT ROWID;
+
+CREATE TABLE feedback (
+  category_id INTEGER NOT NULL REFERENCES categories (id) ON DELETE CASCADE,
+  paper_id INTEGER NOT NULL REFERENCES papers (id) ON DELETE CASCADE,
+  relevant INTEGER NOT NULL,
+  PRIMARY KEY (category_id, paper_id)
+) WITHOUT ROWID;
+CREATE INDEX feedback_by_paper ON feedback (paper_id);
+
+CREATE TABLE api_tokens (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used TEXT
+);
+CREATE INDEX tokens_by_user ON api_tokens (user_id);

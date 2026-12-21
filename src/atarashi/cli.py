@@ -39,6 +39,8 @@ def _worker(config: Config) -> int:
 
     from .arxiv import ArxivClient
     from .embedder import Embedder
+    from .keyfile import read_key
+    from .openalex import OpenAlex, Sources
     from .worker import run_once
 
     now = datetime.now(UTC)
@@ -51,17 +53,19 @@ def _worker(config: Config) -> int:
             daily_backup(config.db_path, config.data_dir / "backup", now)
         except (OSError, sqlite3.Error):
             log.exception("backup harian gagal")  # paper baru tetap diambil
+        sources = Sources(ArxivClient(http), OpenAlex(http, read_key(config.openalex_key_path)))
         return run_once(
-            conn, ArxivClient(http), now, config.lock_path, embedder, _notifier(config, http)
+            conn, sources, now, config.lock_path, embedder, _notifier(config, http)
         )
 
 
 def _notifier(config: Config, http):
     from .notifier import collect_links, notify
     from .store import set_setting
-    from .telegram import Telegram, TelegramError, read_token
+    from .keyfile import read_key
+    from .telegram import Telegram, TelegramError
 
-    token = read_token(config.telegram_token_path)
+    token = read_key(config.telegram_token_path)
     if token is None:
         return None
 

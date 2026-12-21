@@ -1,0 +1,3 @@
+{% if error %}<p class="error" role="alert">{{ error }}</p>
+{% elif options %}<ul class="options">{% for o in options %}<li><button type="button" data-pick="{{ field }}" data-value="{{ o.id }}|{{ o.name }}">{{ o.name }} <span class="meta">{{ o.hint }}{% if o.hint %}, {% endif %}{{ o.works }} karya</span></button></li>{% endfor %}</ul>
+{% elif searched %}<p class="hint">Tidak ditemukan.</p>{% endif %}

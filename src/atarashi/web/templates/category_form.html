@@ -3,6 +3,13 @@
 {% macro row(text="", weight="3") %}
 <div class="kw"><input name="kw_text" value="{{ text }}" placeholder="motion planning" aria-label="Kata kunci" maxlength="100"><input name="kw_weight" value="{{ weight }}" type="number" min="1" max="5" aria-label="Bobot"></div>
 {% endmacro %}
+{% macro origin(field, kind, label, placeholder, chosen) %}
+<div class="origin" data-field="{{ field }}">
+  <label>{{ label }} <input type="search" name="q" placeholder="{{ placeholder }}" maxlength="100" autocomplete="off" hx-get="/lookup/{{ kind }}" hx-trigger="input changed delay:400ms, search" hx-target="next .found" hx-params="q"></label>
+  <div class="found" aria-live="polite"></div>
+  <ul class="chosen">{% for value in chosen %}<li><input type="hidden" name="{{ field }}" value="{{ value }}"><span>{{ value.partition("|")[2] }}</span><button type="button" data-remove aria-label="Hapus {{ value.partition("|")[2] }}">×</button></li>{% endfor %}</ul>
+</div>
+{% endmacro %}
 {% block body %}
 <main class="form">
   <h1>{{ "Ubah kategori" if c.id else "Kategori baru" }}</h1>
@@ -17,8 +24,16 @@
       <div id="keywords">{% for text, weight in c.keywords %}{{ row(text, weight) }}{% endfor %}{{ row() }}{% if not c.keywords %}{{ row() }}{{ row() }}{% endif %}</div>
       <button type="button" id="add-keyword">+ Kata kunci</button>
     </fieldset>
+    <fieldset{% if error_field in ("institutions", "authors") %} class="invalid"{% endif %}>
+      <legend>Kampus dan penulis</legend>
+      <p class="hint">Opsional. Paper lolos jika berasal dari salah satunya dan cocok dengan topik di atas. Tanpa kata kunci dan deskripsi, semua papernya masuk; kampus besar bisa puluhan per hari. Datanya telat 1-4 hari.</p>
+      {{ origin("institution", "institutions", "Kampus atau lembaga", "eth zurich", c.institutions) }}
+      {{ origin("author", "authors", "Penulis", "roland siegwart", c.authors) }}
+    </fieldset>
     <label>Buang jika memuat <input name="excluded" value="{{ c.excluded }}" placeholder="protein, traffic"><span class="hint">Pisahkan dengan koma.</span></label>
     <label>Bidang arXiv <input name="arxiv_fields" value="{{ c.arxiv_fields }}" placeholder="cs.RO, cs.AI" autocapitalize="off"><span class="hint">Pisahkan dengan koma. Kosongkan untuk mencari di semua bidang.</span></label>
+    <label class="check"><input type="checkbox" name="journals" value="1"{% if c.journals %} checked{% endif %}> Cari juga di luar arXiv</label>
+    <p class="hint">Mencari kata kunci di jurnal dan konferensi lewat OpenAlex, tiap 6 jam. Butuh kata kunci.</p>
     <label>Skor minimal (0-100) <input name="threshold" type="number" min="0" max="100" value="{{ c.threshold }}" required></label>
     <label class="check"><input type="checkbox" name="semantic" value="1"{% if c.semantic %} checked{% endif %}> Cari juga paper yang maknanya mirip</label>
     <p class="hint">Menangkap paper dengan istilah berbeda, tetapi kadang meleset. Naikkan skor minimal atau matikan jika terlalu ramai.</p>

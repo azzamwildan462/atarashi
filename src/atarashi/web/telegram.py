@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 
 from .. import notifier
-from ..telegram import Telegram, TelegramError, read_token, write_token
+from ..keyfile import read_key, write_key
+from ..telegram import Telegram, TelegramError
 from .accounts import accounts_view
 from .deps import Conn, CurrentSession, Settings, require_csrf, require_superadmin
 from .pages import settings_view
@@ -40,7 +41,7 @@ def install(
             username = telegram.username()
     except TelegramError as e:
         return accounts_view(request, conn, config, 422, error=str(e))
-    write_token(config.telegram_token_path, token)
+    write_key(config.telegram_token_path, token)
     notifier.use_bot(conn, username)
     return RedirectResponse("/accounts", 303)
 
@@ -53,7 +54,7 @@ def remove(config: Settings):
 
 @link.post("/start")
 def start(request: Request, conn: Conn, config: Settings, session: CurrentSession):
-    if read_token(config.telegram_token_path) is None:
+    if read_key(config.telegram_token_path) is None:
         return settings_view(request, conn, config, session, 422, error="Bot Telegram belum dipasang superadmin")
     notifier.start_link(conn, session.user_id)
     return RedirectResponse("/settings#telegram", 303)
@@ -62,7 +63,7 @@ def start(request: Request, conn: Conn, config: Settings, session: CurrentSessio
 @link.post("/check")
 def check(request: Request, conn: Conn, config: Settings, session: CurrentSession):
     try:
-        with _telegram(request, read_token(config.telegram_token_path)) as telegram:
+        with _telegram(request, read_key(config.telegram_token_path)) as telegram:
             notifier.collect_links(conn, telegram)
     except TelegramError as e:
         return settings_view(request, conn, config, session, 502, error=str(e))
@@ -81,7 +82,7 @@ def hour(conn: Conn, session: CurrentSession, hour: Annotated[int, Form(ge=0, le
 @link.post("/test")
 def test(request: Request, conn: Conn, config: Settings, session: CurrentSession):
     try:
-        with _telegram(request, read_token(config.telegram_token_path)) as telegram:
+        with _telegram(request, read_key(config.telegram_token_path)) as telegram:
             notifier.send(conn, telegram, session.user_id, "Pesan uji dari Atarashi. Notifikasi berjalan.")
     except TelegramError as e:
         return settings_view(request, conn, config, session, 502, error=str(e))

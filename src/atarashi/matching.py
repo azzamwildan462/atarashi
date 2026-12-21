@@ -19,9 +19,30 @@ def has_topic(category: Category) -> bool:
     return bool(category.keywords) or (category.semantic and bool(category.description.strip()))
 
 
+def in_field(paper: Paper, category: Category) -> bool:
+    if not category.arxiv_fields:
+        return True
+    if not paper.categories:
+        return category.journals  # paper di luar arXiv tidak punya bidang
+    return bool(set(category.arxiv_fields) & set(paper.categories))
+
+
+def _origin(paper: Paper, category: Category) -> list[str]:
+    """Nama kampus dan penulis yang diikuti kategori ini dan terlibat di paper."""
+    followed = (*category.institutions, *category.authors)
+    if paper.origins:
+        return [e.name for e in followed if e.id in paper.origins]
+    # Belum ada data OpenAlex: nama yang persis sama lebih baik daripada terlewat.
+    names = {normalize(a) for a in paper.authors}
+    return [f"{e.name} (nama sama)" for e in category.authors if normalize(e.name) in names]
+
+
 def match(paper: Paper, category: Category, z: float | None = None) -> MatchResult | None:
     """Nilai paper; `z` = seberapa jauh kemiripan maknanya di atas rata-rata paper sebidang."""
-    if category.arxiv_fields and not set(category.arxiv_fields) & set(paper.categories):
+    if not in_field(paper, category):
+        return None
+    origin = _origin(paper, category)
+    if (category.institutions or category.authors) and not origin:
         return None
     title, abstract = normalize(paper.title), normalize(paper.abstract)
     for text in category.excluded:
@@ -29,7 +50,7 @@ def match(paper: Paper, category: Category, z: float | None = None) -> MatchResu
         if _contains(title, phrase) or _contains(abstract, phrase):
             return None
     if not has_topic(category):
-        return MatchResult(100, ())
+        return MatchResult(100, tuple(origin))
 
     total, matched = 0, []
     for keyword in category.keywords:
@@ -48,4 +69,4 @@ def match(paper: Paper, category: Category, z: float | None = None) -> MatchResu
     # Tanpa bukti apa pun, ambang 0 tidak boleh meloloskan semuanya.
     if score == 0 or score < category.threshold:
         return None
-    return MatchResult(score, tuple(matched), round(by_meaning, 2) if by_meaning else None)
+    return MatchResult(score, (*origin, *matched), round(by_meaning, 2) if by_meaning else None)

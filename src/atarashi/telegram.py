@@ -1,8 +1,6 @@
 """Klien kecil untuk Telegram Bot API. Token ada di URL, jadi URL tidak boleh bocor ke log."""
 import logging
-import os
 import re
-from pathlib import Path
 
 import httpx
 
@@ -56,17 +54,3 @@ class Telegram:
             link_preview_options={"is_disabled": True},
         )
 
-
-def read_token(path: Path) -> str | None:
-    try:
-        return path.read_text().strip() or None
-    except FileNotFoundError:
-        return None
-
-
-def write_token(path: Path, token: str) -> None:
-    partial = path.with_suffix(".tmp")
-    partial.unlink(missing_ok=True)
-    with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-        f.write(token)
-    partial.replace(path)
