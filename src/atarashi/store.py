@@ -337,3 +337,18 @@ def finish_run(conn, id: int, new_papers: int, error: str | None) -> None:
 
 def list_runs(conn, limit: int = 50) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def status(conn) -> dict:
+    """Keadaan sumber; `stale` berarti ada sumber tanpa sukses selama lebih dari 24 jam."""
+    cutoff = iso(datetime.now(UTC) - timedelta(hours=24))
+    sources = source_states(conn)
+    runs = list_runs(conn, limit=1)
+    return {
+        "last_run": runs[0] if runs else None,
+        "sources": sources,
+        "stale": any((s["last_success"] or s["failing_since"]) < cutoff for s in sources),
+        "pending_jobs": conn.execute(
+            "SELECT count(*) FROM jobs WHERE status IN ('queued', 'running')"
+        ).fetchone()[0],
+    }

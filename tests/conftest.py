@@ -62,3 +62,38 @@ def old_papers(conn, make_papers, category):
     set_state(conn, saved, saved=True)
     conn.execute("UPDATE papers SET first_seen = strftime('%Y-%m-%dT%H:%M:%SZ','now','-91 days')")
     return matched, saved, plain
+
+
+PASSWORD = "rahasia-panjang"
+
+
+@pytest.fixture
+def data_dir(tmp_path):
+    return tmp_path
+
+
+@pytest.fixture
+def app(conn, data_dir):
+    from atarashi.auth import set_password
+    from atarashi.config import Config
+    from atarashi.web.app import create_app
+
+    set_password(conn, PASSWORD)
+    return create_app(Config(data_dir=data_dir))
+
+
+@pytest.fixture
+def anon(app):
+    from fastapi.testclient import TestClient
+
+    return TestClient(app, follow_redirects=False)
+
+
+@pytest.fixture
+def client(app, conn):
+    from fastapi.testclient import TestClient
+
+    c = TestClient(app, follow_redirects=False)
+    assert c.post("/login", data={"password": PASSWORD}).status_code == 303
+    c.headers["X-CSRF-Token"] = conn.execute("SELECT csrf FROM sessions").fetchone()[0]
+    return c

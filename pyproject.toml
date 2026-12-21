@@ -14,10 +14,11 @@ dependencies = [
   "python-multipart",
   "httpx",
   "defusedxml",
+  "tzdata",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-xdist"]
+dev = ["pytest", "pytest-xdist", "httpx2"]
 
 [project.scripts]
 atarashi = "atarashi.cli:main"

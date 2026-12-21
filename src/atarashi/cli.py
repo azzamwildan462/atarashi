@@ -1,4 +1,5 @@
 import argparse
+import getpass
 import logging
 import sys
 from datetime import UTC, datetime
@@ -11,12 +12,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="atarashi")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("worker", help="ambil paper baru sekali, lalu keluar")
+    commands.add_parser("web", help="jalankan web server")
+    commands.add_parser("set-password", help="atur password web")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     config = Config.from_env()
     config.data_dir.mkdir(parents=True, exist_ok=True)
-    return {"worker": _worker}[args.command](config)
+    return {"worker": _worker, "web": _web, "set-password": _set_password}[args.command](config)
 
 
 def _worker(config: Config) -> int:
@@ -32,6 +35,35 @@ def _worker(config: Config) -> int:
             return run_once(conn, ArxivClient(http), datetime.now(UTC), config.lock_path)
         finally:
             conn.close()
+
+
+def _web(config: Config) -> int:
+    import uvicorn
+
+    from .web.app import create_app
+
+    connect(config.db_path).close()  # migrasi selesai sebelum menerima permintaan
+    uvicorn.run(create_app(config), host="0.0.0.0", port=8080, access_log=False)
+    return 0
+
+
+def _set_password(config: Config) -> int:
+    from .auth import set_password
+
+    password = getpass.getpass("Password baru: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+    if sys.stdin.isatty() and getpass.getpass("Ulangi: ") != password:
+        print("Password tidak sama", file=sys.stderr)
+        return 1
+    conn = connect(config.db_path)
+    try:
+        set_password(conn, password)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print("Password tersimpan")
+    return 0
 
 
 if __name__ == "__main__":
