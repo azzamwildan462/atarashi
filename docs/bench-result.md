@@ -19,3 +19,14 @@ Versi: onnxruntime 1.32.0, tokenizers 0.23.3 (seri 1.x mengubah API, jadi dikunc
 
 Jalankan ulang di PC tujuan (folder `bench/models` diisi model ONNX dan tokenizer):
 `docker run --rm --cpus 2 --memory 400m --memory-swap 400m atarashi-bench models/all-MiniLM-L6-v2`
+
+## Fase 1, diukur di laptop dalam container (21 Desember 2026)
+
+| Proses | RAM | Batas |
+|---|---|---|
+| Web, setelah dipakai | 39-40 MB | 150 MB |
+| Worker di container, dua pengecekan berurutan | puncak 23 MB (cgroup) | 400 MB |
+| Worker di luar container, unduhan awal 30 hari (2.452 paper cs.RO, 55 cocok) | puncak 44 MB (RSS) | - |
+
+Unduhan awal itu selesai dalam 1 menit 28 detik.
+Belum diuji: pemasangan di PC tujuan, unit systemd yang sebenarnya, dan reboot.
