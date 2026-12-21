@@ -1,6 +1,6 @@
 # Atarashi
 
-Pemantau riset baru untuk PC kecil. Saat ini: arXiv, kategori berbasis kata kunci, web UI, dan banyak akun.
+Pemantau riset baru untuk PC kecil. Saat ini: arXiv, kategori berbasis kata kunci dan kemiripan makna, web UI, dan banyak akun.
 Tiap akun punya kategori, paper tersimpan, dan status baca sendiri, serta bisa masuk dari banyak perangkat.
 Rancangan lengkap ada di `docs/superpowers/specs/`.
 
@@ -19,6 +19,11 @@ Tidak ada pendaftaran terbuka.
 
 Tanpa Docker Hub: jalankan `deploy/ship.sh pengguna@alamat-pc` dari laptop, lalu
 `sudo deploy/install.sh` di PC tujuan.
+
+Untuk memastikan model makna berjalan di prosesor PC itu: `docker compose run --rm worker check-model`.
+Jika gagal, Atarashi tetap berjalan dengan kata kunci saja (mode hemat).
+
+Model berjalan lokal; paper dan kategori tidak dikirim ke layanan AI. Telemetri bawaan `onnxruntime` dimatikan.
 
 ## Rilis ke Docker Hub
 

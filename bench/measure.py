@@ -1,9 +1,12 @@
 """Ukur waktu muat, waktu embedding, dan puncak RAM satu model ONNX."""
 import json
+import os
 import resource
 import sys
 import time
 from pathlib import Path
+
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"  # harus sebelum impor onnxruntime
 
 import numpy as np
 import onnxruntime as ort

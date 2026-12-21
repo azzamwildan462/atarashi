@@ -31,3 +31,9 @@ Jalankan ulang di PC tujuan (folder `bench/models` diisi model ONNX dan tokenize
 
 Unduhan awal itu selesai dalam 1 menit 28 detik.
 Belum diuji: pemasangan di PC tujuan, unit systemd yang sebenarnya, dan reboot.
+
+## Fase 2, diukur di laptop dalam container (21 Desember 2026)
+
+Worker dengan MiniLM, 1.000 paper cs.RO dinilai dari nol: 33 detik, puncak container 227 MB (batas 400 MB).
+Kategori Motion Planning: 27 paper cocok kata kunci, 20 tambahan hanya dari makna.
+Ukuran image naik dari 151 MB menjadi 363 MB. Kecepatan di PC tujuan belum diukur.

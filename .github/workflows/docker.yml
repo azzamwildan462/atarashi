@@ -74,6 +74,7 @@ jobs:
           password=$(openssl rand -hex 16)
           printf 'uji\n%s\n' "$password" | docker compose run --rm -T web create-superadmin
           docker compose up -d --wait --wait-timeout 90 web
+          docker compose run --rm -T worker check-model
           docker compose run --rm -T worker
           code=$(curl -s -o /dev/null -w '%{http_code}' -d username=uji -d "password=$password" http://127.0.0.1:8080/login)
           [[ $code == 303 ]] || { echo "Login membalas $code"; docker compose logs web; exit 1; }

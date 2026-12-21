@@ -1,5 +1,6 @@
 *
 !src
+!scripts
 !pyproject.toml
 !requirements.lock
 **/__pycache__
