@@ -291,3 +291,49 @@ def finish_job(conn, id: int, error: str | None = None) -> None:
 def get_job(conn, id: int) -> dict | None:
     row = conn.execute("SELECT * FROM jobs WHERE id = ?", (id,)).fetchone()
     return dict(row) if row else None
+
+
+# --- sumber dan riwayat proses -------------------------------------------
+
+def source_states(conn) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM source_state ORDER BY query")]
+
+
+def mark_source_ok(conn, query: str, moment: str) -> None:
+    conn.execute(
+        "INSERT INTO source_state (query, watermark, last_success) VALUES (?1, ?2, ?2)"
+        " ON CONFLICT DO UPDATE SET watermark = ?2, last_success = ?2,"
+        " failing_since = NULL, error = NULL",
+        (query, moment),
+    )
+
+
+def mark_source_failed(conn, query: str, moment: str, error: str) -> None:
+    conn.execute(
+        "INSERT INTO source_state (query, failing_since, error) VALUES (?1, ?2, ?3)"
+        " ON CONFLICT DO UPDATE SET failing_since = COALESCE(failing_since, ?2), error = ?3",
+        (query, moment, error),
+    )
+
+
+def keep_source_states(conn, queries: list[str]) -> None:
+    conn.execute(
+        "DELETE FROM source_state WHERE query NOT IN (SELECT value FROM json_each(?))",
+        (json.dumps(queries),),
+    )
+
+
+def start_run(conn) -> int:
+    conn.execute("DELETE FROM runs WHERE id <= (SELECT max(id) FROM runs) - 500")
+    return conn.execute("INSERT INTO runs (started_at) VALUES (?)", (now_iso(),)).lastrowid
+
+
+def finish_run(conn, id: int, new_papers: int, error: str | None) -> None:
+    conn.execute(
+        "UPDATE runs SET finished_at = ?, ok = ?, new_papers = ?, error = ? WHERE id = ?",
+        (now_iso(), error is None, new_papers, error, id),
+    )
+
+
+def list_runs(conn, limit: int = 50) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,))]
