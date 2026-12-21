@@ -13,6 +13,8 @@
       {% for s in status.sources %}<tr><td>{{ s.query }}</td><td>{{ s.last_success | moment }}</td><td>{% if s.error %}<span class="bad">Gagal: {{ s.error }}</span>{% else %}OK{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
     {% else %}<p>Belum ada sumber yang dicek.</p>{% endif %}
+    {% if status.semantic_error %}<p class="notice" role="status">Mode hemat: hanya kata kunci yang dipakai. {{ status.semantic_error }}.</p>
+    {% elif status.embedding_pending %}<p class="meta">{{ status.embedding_pending }} paper belum dinilai maknanya. Dilanjutkan pada pengecekan berikutnya.</p>{% endif %}
     <form method="post" action="/settings/run"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Cek sekarang</button></form>
   </section>
   <section>

@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import replace
 
@@ -198,3 +199,35 @@ def test_last_check_shown_while_next_run_is_active(client, conn, add_paper):
     finish_run(conn, start_run(conn), 0, None)
     start_run(conn)
     assert "belum pernah" not in client.get("/").text
+
+
+def test_preview_from_form(client, conn, data_dir):
+    r = client.post("/categories/preview", data=form(client))
+    assert r.status_code == 200 and (data_dir / "trigger").exists()
+    url = re.search(r'hx-get="(/categories/preview/\d+)"', r.text).group(1)
+    assert "hx-trigger" in client.get(url).text  # masih menunggu
+    conn.execute("UPDATE jobs SET status='done', result=?", (json.dumps({
+        "count": 42, "checked": 900, "per_day": 1.4, "semantic": True,
+        "papers": [{"title": "<b>Judul</b>", "score": 60, "matched": [], "similarity": 0.6}]}),))
+    html = client.get(url).text
+    assert "42" in html and "1,4" in html and "&lt;b&gt;Judul" in html and "hx-trigger" not in html
+    assert list_categories(conn) == []
+
+
+def test_preview_of_invalid_form_explains(client):
+    r = client.post("/categories/preview", data=form(client, kw_weight=["9", "1"]))
+    assert r.status_code == 200 and "Bobot" in r.text and "hx-get" not in r.text
+
+
+def test_saver_mode_and_meaning_reason_shown(client, conn, add_paper):
+    pid = add_paper()
+    set_match(conn, pid, add_paper.category_id, MatchResult(60, (), 0.6))
+    conn.execute("INSERT INTO settings VALUES ('semantic_error', 'proses model mati')")
+    assert "makna mirip" in client.get("/").text
+    assert "Mode hemat" in client.get("/settings").text
+
+
+def test_semantic_switch_saved(client, conn):
+    client.post("/categories/new", data=form(client, semantic="1"))
+    client.post("/categories/new", data=form(client, name="Tanpa makna"))
+    assert [c.semantic for c in list_categories(conn)] == [True, False]

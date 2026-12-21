@@ -57,3 +57,35 @@ def test_no_keywords_accepts_whole_field(paper, category):
 def test_matched_reasons(paper, category):
     c = replace(category, keywords=(Keyword("motion planning", 3), Keyword("drone", 3)))
     assert match(paper, c).matched == ("motion planning",)
+
+
+@pytest.mark.parametrize("z,score", [(None, None), (1.0, None), (1.9, None), (2.0, 50), (3.0, 100), (9.0, 100)])
+def test_meaning_alone(paper, category, z, score):
+    result = match(replace(paper, title="Arms", abstract=""), category, z)
+    assert (result and result.score) == score
+
+
+def test_weak_keyword_and_meaning_reinforce_each_other(paper, category):
+    c = replace(category, keywords=(Keyword("robot", 2),))
+    p = replace(paper, title="Arms", abstract="robot")  # kata kunci saja: 33
+    assert match(p, c) is None
+    result = match(p, c, 1.6)  # 1 - (1 - 0,33)(1 - 0,3) = 0,53
+    assert (result.score, result.matched, result.similarity) == (53, ("robot",), 0.3)
+
+
+def test_meaning_respects_exclusion_field_and_switch(paper, category):
+    p = replace(paper, title="Arms", abstract="protein")
+    assert match(p, replace(category, excluded=("protein",)), 5.0) is None
+    assert match(p, replace(category, arxiv_fields=("cs.CV",)), 5.0) is None
+    assert match(p, replace(category, semantic=False), 5.0) is None
+
+
+def test_zero_threshold_still_needs_some_evidence(paper, category):
+    p = replace(paper, title="Arms", abstract="")
+    assert match(p, replace(category, threshold=0), 0.5) is None
+
+
+def test_description_only_category_waits_for_meaning(paper, category):
+    c = replace(category, keywords=(), description="Robot planning")
+    assert match(paper, c) is None
+    assert match(paper, c, 2.5).score == 75

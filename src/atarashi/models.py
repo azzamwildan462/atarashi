@@ -31,9 +31,11 @@ class Category:
     arxiv_fields: tuple[str, ...]
     threshold: int = 50
     active: bool = True
+    semantic: bool = True  # cari juga paper yang maknanya mirip
 
 
 @dataclass(frozen=True)
 class MatchResult:
     score: int
     matched: tuple[str, ...]
+    similarity: float | None = None  # 0..1, None jika makna tidak ikut dinilai

@@ -43,6 +43,7 @@ CREATE TABLE categories (
   description TEXT NOT NULL,
   threshold INTEGER NOT NULL,
   active INTEGER NOT NULL,
+  semantic INTEGER NOT NULL DEFAULT 1,
   UNIQUE (user_id, name)
 );
 CREATE TABLE category_rules (
@@ -59,15 +60,36 @@ CREATE TABLE matches (
   category_id INTEGER NOT NULL REFERENCES categories (id) ON DELETE CASCADE,
   score INTEGER NOT NULL,
   matched TEXT NOT NULL,      -- JSON
+  similarity REAL,
   PRIMARY KEY (paper_id, category_id)
 ) WITHOUT ROWID;
 CREATE INDEX matches_by_category ON matches (category_id, paper_id);
 
+CREATE TABLE embeddings (
+  paper_id INTEGER PRIMARY KEY REFERENCES papers (id) ON DELETE CASCADE,
+  vector BLOB NOT NULL      -- 384 x float16, panjang 1
+);
+CREATE TRIGGER embeddings_stale AFTER UPDATE OF title, abstract ON papers
+WHEN old.title <> new.title OR old.abstract <> new.abstract BEGIN
+  DELETE FROM embeddings WHERE paper_id = new.id;
+END;
+CREATE TABLE category_profiles (
+  category_id INTEGER PRIMARY KEY REFERENCES categories (id) ON DELETE CASCADE,
+  source TEXT NOT NULL,     -- teks asal vektor, untuk tahu kapan harus dihitung ulang
+  vector BLOB NOT NULL,
+  mean REAL NOT NULL,
+  std REAL NOT NULL,
+  corpus INTEGER NOT NULL
+);
+
 CREATE TABLE jobs (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('run_now', 'refresh_category')),
+  kind TEXT NOT NULL CHECK (kind IN ('run_now', 'refresh_category', 'preview')),
   category_id INTEGER REFERENCES categories (id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+  payload TEXT,
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'done', 'failed')),
+  result TEXT,
   error TEXT,
   created_at TEXT NOT NULL,
   started_at TEXT,

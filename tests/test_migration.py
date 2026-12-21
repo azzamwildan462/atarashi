@@ -1,11 +1,15 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from atarashi.auth import authenticate, hash_password
 from atarashi.db import connect
 from atarashi.store import list_categories, list_papers
 
-V1 = (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text()
+FIX = Path(__file__).parent / "fixtures"
+V1 = (FIX / "schema_v1.sql").read_text()
+V2 = (FIX / "schema_v2.sql").read_text()
 
 
 def test_single_user_database_becomes_superadmin_account(tmp_path):
@@ -39,9 +43,10 @@ def test_single_user_database_becomes_superadmin_account(tmp_path):
     connect(path).close()  # migrasi tidak dijalankan dua kali
 
 
-def test_fresh_and_migrated_schema_are_the_same(tmp_path):
+@pytest.mark.parametrize("version,script", [(1, V1), (2, V2)])
+def test_fresh_and_migrated_schema_are_the_same(tmp_path, version, script):
     old = sqlite3.connect(tmp_path / "old.db")
-    old.executescript(V1 + "PRAGMA user_version = 1;")
+    old.executescript(f"{script}PRAGMA user_version = {version};")
     old.close()
 
     def shape(path):
@@ -52,3 +57,21 @@ def test_fresh_and_migrated_schema_are_the_same(tmp_path):
                 for t in tables}
 
     assert shape(tmp_path / "old.db") == shape(tmp_path / "new.db")
+
+
+def test_version_2_keeps_jobs_and_matches(tmp_path):
+    path = tmp_path / "a.db"
+    old = sqlite3.connect(path)
+    old.executescript(V2 + """
+      INSERT INTO users VALUES (1,'admin','!','superadmin',1,'2026-12-18T00:00:00Z');
+      INSERT INTO categories VALUES (3,1,'Motion','',50,1);
+      INSERT INTO papers VALUES (7,'2612.00001','Judul','Abstrak','["A"]','2026-12-18T00:00:00Z',
+        '2026-12-18T00:00:00Z','["cs.RO"]','https://arxiv.org/abs/2612.00001',NULL,'2026-12-18T00:00:00Z');
+      INSERT INTO matches VALUES (7,3,100,'[]');
+      INSERT INTO jobs (id,kind,category_id,created_at) VALUES (5,'refresh_category',3,'2026-12-18T00:00:00Z');
+      PRAGMA user_version = 2;""")
+    old.close()
+    conn = connect(path)
+    assert list_categories(conn)[0].semantic is True
+    assert list_papers(conn, 1)[0][0]["matches"][0]["similarity"] is None
+    assert conn.execute("SELECT id, kind, category_id FROM jobs").fetchall()[0][:] == (5, "refresh_category", 3)

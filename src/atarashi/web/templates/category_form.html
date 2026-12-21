@@ -10,7 +10,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     <label>Nama <input name="name" value="{{ c.name }}" maxlength="80" required{% if error_field == "name" %} aria-invalid="true"{% endif %}></label>
-    <label>Catatan <textarea name="description" rows="2" maxlength="2000">{{ c.description }}</textarea></label>
+    <label>Deskripsi topik <textarea name="description" rows="3" maxlength="2000" placeholder="Planning collision-free robot motion">{{ c.description }}</textarea><span class="hint">Opsional, dalam bahasa Inggris. Dipakai untuk menilai kemiripan makna.</span></label>
     <fieldset{% if error_field == "keywords" %} class="invalid"{% endif %}>
       <legend>Kata kunci dan bobot (1-5)</legend>
       <p class="hint">Tulis dalam bahasa Inggris. Cocok di judul bernilai dua kali lipat. Jumlah 6 sama dengan skor 100.</p>
@@ -20,8 +20,11 @@
     <label>Buang jika memuat <input name="excluded" value="{{ c.excluded }}" placeholder="protein, traffic"><span class="hint">Pisahkan dengan koma.</span></label>
     <label>Bidang arXiv <input name="arxiv_fields" value="{{ c.arxiv_fields }}" placeholder="cs.RO, cs.AI" autocapitalize="off"><span class="hint">Pisahkan dengan koma. Kosongkan untuk mencari di semua bidang.</span></label>
     <label>Skor minimal (0-100) <input name="threshold" type="number" min="0" max="100" value="{{ c.threshold }}" required></label>
+    <label class="check"><input type="checkbox" name="semantic" value="1"{% if c.semantic %} checked{% endif %}> Cari juga paper yang maknanya mirip</label>
+    <p class="hint">Menangkap paper dengan istilah berbeda, tetapi kadang meleset. Naikkan skor minimal atau matikan jika terlalu ramai.</p>
     <label class="check"><input type="checkbox" name="active" value="1"{% if c.active %} checked{% endif %}> Aktif dipantau</label>
-    <div class="actions"><button class="primary">Simpan</button><a class="button" href="{{ '/c/%d' % c.id if c.id else '/' }}">Batal</a></div>
+    <div id="preview"></div>
+    <div class="actions"><button class="primary">Simpan</button><button type="button" hx-post="/categories/preview" hx-target="#preview">Uji dulu</button><a class="button" href="{{ '/c/%d' % c.id if c.id else '/' }}">Batal</a></div>
   </form>
   {% if c.id %}
   <form method="post" action="/categories/{{ c.id }}/delete" data-confirm="Hapus kategori ini? Paper yang disimpan tetap ada."><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Hapus kategori</button></form>

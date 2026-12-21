@@ -175,3 +175,12 @@ def test_category_limit_per_account(client):
         assert client.post("/api/v1/categories", json={**SECRET, "name": f"K{i}"}).status_code == 201
     r = client.post("/api/v1/categories", json={**SECRET, "name": "lebih"})
     assert r.status_code == 422 and "30" in r.text
+
+
+def test_preview_job_is_private(client, budi):
+    r = budi.post("/api/v1/categories/preview", json=SECRET)
+    assert r.status_code == 202
+    job = r.json()["job_id"]
+    assert "zebrafish" not in budi.get(f"/api/v1/jobs/{job}").text  # isi filter tidak dikirim balik
+    assert client.get(f"/api/v1/jobs/{job}").status_code == 404
+    assert client.get(f"/categories/preview/{job}").status_code == 404

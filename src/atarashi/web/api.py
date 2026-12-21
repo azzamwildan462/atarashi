@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from typing import Literal
 
@@ -7,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from .. import store
 from ..models import Category, Keyword
-from .deps import Conn, CurrentSession, Id, Settings, require_csrf, request_work
+from .deps import Conn, CurrentSession, Id, Settings, require_csrf, request_work, wake_worker
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_csrf)])
 
@@ -25,6 +26,7 @@ class CategoryBody(BaseModel):
     arxiv_fields: list[str] = Field([], max_length=20)
     threshold: int = 50
     active: bool = True
+    semantic: bool = True
 
 
 class CategoryPatch(BaseModel):
@@ -35,6 +37,7 @@ class CategoryPatch(BaseModel):
     arxiv_fields: list[str] | None = Field(None, max_length=20)
     threshold: int | None = None
     active: bool | None = None
+    semantic: bool | None = None
 
 
 class StateBody(BaseModel):
@@ -74,6 +77,15 @@ def categories(conn: Conn, session: CurrentSession) -> list[Category]:
 def create_category(body: CategoryBody, conn: Conn, session: CurrentSession, config: Settings):
     blank = Category(None, session.user_id, "", "", (), (), ())
     return _save(conn, config, replace(blank, **_fields(body)))
+
+
+@router.post("/categories/preview", status_code=202)
+def preview_category(body: CategoryBody, conn: Conn, config: Settings, session: CurrentSession):
+    """Uji filter tanpa menyimpannya; hasilnya ada di `result` pada /jobs/{job_id}."""
+    blank = Category(None, session.user_id, "", "", (), (), ())
+    job_id = store.enqueue_preview(conn, replace(blank, **_fields(body)))
+    wake_worker(config)
+    return {"job_id": job_id}
 
 
 @router.get("/categories/{category_id}")
@@ -136,7 +148,8 @@ def run_now(conn: Conn, session: CurrentSession, config: Settings):
 
 @router.get("/jobs/{job_id}")
 def job(job_id: Id, conn: Conn, session: CurrentSession):
-    return _found(store.get_job(conn, job_id, session.user_id), "Pekerjaan")
+    job = _found(store.get_job(conn, job_id, session.user_id), "Pekerjaan")
+    return job | {"result": json.loads(job["result"]) if job["result"] else None}
 
 
 @router.get("/openapi.json", include_in_schema=False)

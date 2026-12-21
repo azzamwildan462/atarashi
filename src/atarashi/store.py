@@ -1,7 +1,7 @@
 import json
 import re
 import sqlite3
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 
 from . import taxonomy
@@ -55,17 +55,20 @@ def upsert_paper(conn: sqlite3.Connection, p: Paper) -> tuple[int, bool]:
         return old["id"], True
 
 
-def iter_papers(conn: sqlite3.Connection, batch: int = 200):
-    """Semua paper lokal sebagai (id, Paper), dibaca bertahap supaya RAM tetap kecil."""
+def _paper(r: sqlite3.Row) -> tuple[int, Paper]:
+    return r["id"], Paper(
+        r["arxiv_id"], r["title"], r["abstract"], tuple(json.loads(r["authors"])),
+        r["published"], r["updated"], tuple(json.loads(r["categories"])), r["url"], r["doi"],
+    )
+
+
+def iter_papers(conn: sqlite3.Connection, batch: int = 200, since: str = ""):
+    """Paper lokal sebagai daftar (id, Paper) per kelompok, supaya RAM tetap kecil."""
     last = 0
     while rows := conn.execute(
-        "SELECT * FROM papers WHERE id > ? ORDER BY id LIMIT ?", (last, batch)
+        "SELECT * FROM papers WHERE id > ? AND published >= ? ORDER BY id LIMIT ?", (last, since, batch)
     ).fetchall():
-        for r in rows:
-            yield r["id"], Paper(
-                r["arxiv_id"], r["title"], r["abstract"], tuple(json.loads(r["authors"])),
-                r["published"], r["updated"], tuple(json.loads(r["categories"])), r["url"], r["doi"],
-            )
+        yield [_paper(r) for r in rows]
         last = rows[-1]["id"]
 
 
@@ -173,7 +176,7 @@ def _paper_dicts(conn, user_id: int, rows) -> list[dict]:
     ):
         by_id[m["paper_id"]]["matches"].append({
             "category_id": m["category_id"], "name": m["name"],
-            "score": m["score"], "matched": json.loads(m["matched"]),
+            "score": m["score"], "matched": json.loads(m["matched"]), "similarity": m["similarity"],
         })
     return papers
 
@@ -217,11 +220,15 @@ def _validate(c: Category) -> None:
         raise InvalidCategory("threshold", "Ambang harus 0 sampai 100")
 
 
-def save_category(conn, c: Category) -> int:
+def _cleaned(c: Category) -> Category:
     _validate(c)
     # Pencocokan membedakan huruf besar, jadi "cs.ro" disimpan sebagai "cs.RO".
-    c = replace(c, arxiv_fields=tuple(dict.fromkeys(map(taxonomy.canonical, c.arxiv_fields))))
-    values = (c.name.strip(), c.description, c.threshold, c.active)
+    return replace(c, arxiv_fields=tuple(dict.fromkeys(map(taxonomy.canonical, c.arxiv_fields))))
+
+
+def save_category(conn, c: Category) -> int:
+    c = _cleaned(c)
+    values = (c.name.strip(), c.description, c.threshold, c.active, c.semantic)
     try:
         with transaction(conn):
             if c.id is None:
@@ -231,13 +238,14 @@ def save_category(conn, c: Category) -> int:
                 if count >= MAX_CATEGORIES:
                     raise InvalidCategory("name", f"Maksimal {MAX_CATEGORIES} kategori per akun")
                 cid = conn.execute(
-                    "INSERT INTO categories (name, description, threshold, active, user_id)"
-                    " VALUES (?, ?, ?, ?, ?)", (*values, c.user_id),
+                    "INSERT INTO categories (name, description, threshold, active, semantic, user_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?)", (*values, c.user_id),
                 ).lastrowid
             else:
                 cid = c.id
                 conn.execute(
-                    "UPDATE categories SET name = ?, description = ?, threshold = ?, active = ?"
+                    "UPDATE categories SET name = ?, description = ?, threshold = ?, active = ?,"
+                    " semantic = ?"
                     " WHERE id = ? AND user_id = ?", (*values, cid, c.user_id),
                 )
                 conn.execute("DELETE FROM category_rules WHERE category_id = ?", (cid,))
@@ -272,7 +280,7 @@ def list_categories(
             keywords=tuple(Keyword(r["value"], r["weight"]) for r in values(c["id"], "keyword")),
             excluded=tuple(r["value"] for r in values(c["id"], "excluded")),
             arxiv_fields=tuple(r["value"] for r in values(c["id"], "arxiv_field")),
-            threshold=c["threshold"], active=bool(c["active"]),
+            threshold=c["threshold"], active=bool(c["active"]), semantic=bool(c["semantic"]),
         )
         for c in conn.execute(
             "SELECT c.* FROM categories c JOIN users u ON u.id = c.user_id"
@@ -298,9 +306,9 @@ def set_match(conn, paper_id: int, category_id: int, m: MatchResult | None) -> N
         )
     else:
         conn.execute(
-            "INSERT INTO matches VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE"
-            " SET score = excluded.score, matched = excluded.matched",
-            (paper_id, category_id, m.score, json.dumps(m.matched, ensure_ascii=False)),
+            "INSERT INTO matches VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET"
+            " score = excluded.score, matched = excluded.matched, similarity = excluded.similarity",
+            (paper_id, category_id, m.score, json.dumps(m.matched, ensure_ascii=False), m.similarity),
         )
 
 
@@ -318,6 +326,26 @@ def enqueue(conn, kind: str, category_id: int | None = None) -> int:
             "INSERT INTO jobs (kind, category_id, created_at) VALUES (?, ?, ?)",
             (kind, category_id, now_iso()),
         ).lastrowid
+
+
+def enqueue_preview(conn, c: Category) -> int:
+    """Antrekan uji filter yang belum disimpan; menggantikan uji akun ini yang masih menunggu."""
+    c = _cleaned(replace(c, name=c.name.strip() or "Uji"))
+    with transaction(conn):
+        conn.execute(
+            "DELETE FROM jobs WHERE kind = 'preview' AND status = 'queued' AND user_id = ?",
+            (c.user_id,),
+        )
+        return conn.execute(
+            "INSERT INTO jobs (kind, user_id, payload, created_at) VALUES ('preview', ?, ?, ?)",
+            (c.user_id, json.dumps(asdict(c)), now_iso()),
+        ).lastrowid
+
+
+def preview_category(payload: str) -> Category:
+    d = json.loads(payload)
+    d["keywords"] = tuple(Keyword(**k) for k in d["keywords"])
+    return Category(**{**d, "excluded": tuple(d["excluded"]), "arxiv_fields": tuple(d["arxiv_fields"])})
 
 
 def next_job(conn) -> dict | None:
@@ -338,22 +366,25 @@ def requeue_running(conn) -> None:
     conn.execute("UPDATE jobs SET status = 'queued' WHERE status = 'running'")
 
 
-def finish_job(conn, id: int, error: str | None = None) -> None:
+def finish_job(conn, id: int, error: str | None = None, result: str | None = None) -> None:
     conn.execute(
-        "UPDATE jobs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
-        ("failed" if error else "done", error, now_iso(), id),
+        "UPDATE jobs SET status = ?, error = ?, result = ?, finished_at = ? WHERE id = ?",
+        ("failed" if error else "done", error, result, now_iso(), id),
     )
 
 
-_OWN_JOB = "(category_id IS NULL OR category_id IN (SELECT id FROM categories WHERE user_id = ?))"
+_OWN_JOB = (
+    "(user_id = ? OR category_id IN (SELECT id FROM categories WHERE user_id = ?)"
+    " OR (user_id IS NULL AND category_id IS NULL))"
+)
 
 
 def get_job(conn, id: int, user_id: int | None = None) -> dict | None:
     """Satu pekerjaan; dengan `user_id`, hanya pengecekan umum atau kategori akun itu."""
     row = conn.execute(
-        f"SELECT * FROM jobs WHERE id = ? AND (? IS NULL OR {_OWN_JOB})", (id, user_id, user_id)
+        f"SELECT * FROM jobs WHERE id = ? AND (? IS NULL OR {_OWN_JOB})", (id, user_id, user_id, user_id)
     ).fetchone()
-    return dict(row) if row else None
+    return {k: row[k] for k in row.keys() if k != "payload"} if row else None
 
 
 # --- sumber dan riwayat proses -------------------------------------------
@@ -387,6 +418,9 @@ def keep_source_states(conn, queries: list[str]) -> None:
 
 
 def start_run(conn) -> int:
+    conn.execute(
+        "DELETE FROM jobs WHERE finished_at < ?", (iso(datetime.now(UTC) - timedelta(days=7)),)
+    )
     conn.execute("DELETE FROM runs WHERE id <= (SELECT max(id) FROM runs) - 500")
     return conn.execute("INSERT INTO runs (started_at) VALUES (?)", (now_iso(),)).lastrowid
 
@@ -400,6 +434,73 @@ def finish_run(conn, id: int, new_papers: int, error: str | None) -> None:
 
 def list_runs(conn, limit: int = 50) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def get_setting(conn, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_setting(conn, key: str, value: str | None) -> None:
+    if value is None:
+        conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+    else:
+        conn.execute(
+            "INSERT INTO settings VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+
+# --- embedding ------------------------------------------------------------
+
+def unembedded(conn, limit: int) -> list[tuple[int, Paper]]:
+    """Paper tanpa embedding, terbaru dulu."""
+    return [_paper(r) for r in conn.execute(
+        "SELECT * FROM papers WHERE id NOT IN (SELECT paper_id FROM embeddings)"
+        " ORDER BY published DESC, id DESC LIMIT ?", (limit,)
+    )]
+
+
+def save_embeddings(conn, vectors: dict[int, bytes]) -> None:
+    conn.executemany("INSERT OR REPLACE INTO embeddings VALUES (?, ?)", vectors.items())
+
+
+def get_embeddings(conn, paper_ids: list[int]) -> dict[int, bytes]:
+    return dict(map(tuple, conn.execute(
+        "SELECT * FROM embeddings WHERE paper_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(paper_ids),),
+    )))
+
+
+_SAME_FIELD = (
+    "FROM embeddings e JOIN papers p ON p.id = e.paper_id WHERE ?1 = '[]' OR EXISTS ("
+    "SELECT 1 FROM json_each(p.categories) f WHERE f.value IN (SELECT value FROM json_each(?1)))"
+)
+
+
+def corpus_size(conn, fields: tuple[str, ...]) -> int:
+    return conn.execute(f"SELECT count(*) {_SAME_FIELD}", (json.dumps(fields),)).fetchone()[0]
+
+
+def corpus_vectors(conn, fields: tuple[str, ...], limit: int = 3000) -> list[bytes]:
+    rows = conn.execute(
+        f"SELECT e.vector {_SAME_FIELD} ORDER BY p.id DESC LIMIT ?2", (json.dumps(fields), limit)
+    )
+    return [r[0] for r in rows]
+
+
+def get_profile(conn, category_id: int | None) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM category_profiles WHERE category_id = ?", (category_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def save_profile(conn, category_id: int, p: dict) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO category_profiles VALUES (?, ?, ?, ?, ?, ?)",
+        (category_id, p["source"], p["vector"], p["mean"], p["std"], p["corpus"]),
+    )
 
 
 def _stale(source: dict) -> bool:
@@ -420,8 +521,12 @@ def status(conn, user_id: int) -> dict:
         "sources": sources,
         "stale": any(map(_stale, sources)),
         "pending_jobs": conn.execute(
-            f"SELECT count(*) FROM jobs WHERE status IN ('queued', 'running') AND {_OWN_JOB}",
-            (user_id,),
+            f"SELECT count(*) FROM jobs WHERE status IN ('queued', 'running') AND kind <> 'preview' AND {_OWN_JOB}",
+            (user_id, user_id),
+        ).fetchone()[0],
+        "semantic_error": get_setting(conn, "semantic_error"),
+        "embedding_pending": conn.execute(
+            "SELECT (SELECT count(*) FROM papers) - (SELECT count(*) FROM embeddings)"
         ).fetchone()[0],
     }
 

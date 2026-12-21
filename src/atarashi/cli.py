@@ -14,6 +14,7 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("worker", help="ambil paper baru sekali, lalu keluar")
     commands.add_parser("web", help="jalankan web server")
+    commands.add_parser("check-model", help="pastikan model makna berjalan di PC ini")
     commands.add_parser("create-superadmin", help="buat akun pertama")
     commands.add_parser("has-superadmin", help="kode keluar 0 jika superadmin sudah ada")
     reset = commands.add_parser("set-password", help="atur ulang password sebuah akun")
@@ -26,7 +27,7 @@ def main() -> int:
     config.data_dir.mkdir(parents=True, exist_ok=True)
     if args.command == "set-password":
         return _set_password(config, args.username)
-    return {"worker": _worker, "web": _web, "backup": _backup,
+    return {"worker": _worker, "web": _web, "backup": _backup, "check-model": _check_model,
             "create-superadmin": _create_superadmin, "has-superadmin": _has_superadmin}[args.command](config)
 
 
@@ -34,15 +35,27 @@ def _worker(config: Config) -> int:
     import httpx
 
     from .arxiv import ArxivClient
+    from .embedder import Embedder
     from .worker import run_once
 
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    with httpx.Client(timeout=30, headers={"User-Agent": "atarashi/0.1"}) as http:
-        conn = connect(config.db_path)
-        try:
-            return run_once(conn, ArxivClient(http), datetime.now(UTC), config.lock_path)
-        finally:
-            conn.close()
+    with (
+        httpx.Client(timeout=30, headers={"User-Agent": "atarashi/0.1"}) as http,
+        closing(connect(config.db_path)) as conn,
+        Embedder(config.model_dir) as embedder,
+    ):
+        return run_once(conn, ArxivClient(http), datetime.now(UTC), config.lock_path, embedder)
+
+
+def _check_model(config: Config) -> int:
+    from .embedder import Embedder
+
+    with Embedder(config.model_dir) as embedder:
+        a, near, far = embedder.embed(
+            ["robot path planning", "finding collision-free trajectories", "baking bread"]
+        )
+    print(f"mirip: {a @ near:.2f}, tidak mirip: {a @ far:.2f}")
+    return 0 if a @ near > a @ far + 0.2 else 1
 
 
 def _web(config: Config) -> int:

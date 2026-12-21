@@ -91,3 +91,8 @@ th, td { text-align: left; padding: .4rem .6rem .4rem 0; border-bottom: 1px soli
 .account details[open] { flex-basis: 100%; }
 .account details form { margin-top: 1rem; }
 .account details[open] summary { display: inline-flex; }
+.preview { border: 1px solid var(--line); border-radius: 8px; padding: .8rem; }
+.preview p { margin: 0; }
+.preview ul { padding-left: 1.2rem; }
+.preview li { margin: .4rem 0; }
+#preview:empty { display: none; }

@@ -1,3 +1,4 @@
+import json
 import re
 from typing import Annotated, Literal
 from urllib.parse import urlencode
@@ -8,7 +9,7 @@ from fastapi.responses import RedirectResponse, Response
 from .. import auth, store
 from ..auth import Session
 from ..models import Category, Keyword
-from .deps import COOKIE, Conn, CurrentSession, Id, Settings, require_csrf, request_work
+from .deps import COOKIE, Conn, CurrentSession, Id, Settings, require_csrf, request_work, wake_worker
 from .templating import render
 
 State = Literal["all", "unread", "saved"]
@@ -144,6 +145,7 @@ def _form_view(c: Category) -> dict:
         "keywords": [(k.text, str(k.weight)) for k in c.keywords],
         "excluded": ", ".join(c.excluded), "arxiv_fields": ", ".join(c.arxiv_fields),
         "threshold": str(c.threshold), "active": c.active,
+        "semantic": c.semantic,
     }
 
 
@@ -164,7 +166,7 @@ def _parse_form(user_id: int, view: dict) -> Category:
         ),
         excluded=items(view["excluded"]), arxiv_fields=items(view["arxiv_fields"]),
         threshold=number("threshold", view["threshold"], "Ambang harus angka 0 sampai 100"),
-        active=view["active"],
+        active=view["active"], semantic=view["semantic"],
     )
 
 
@@ -193,17 +195,45 @@ async def update_category(
     return await _save_category(request, conn, config, session, category_id)
 
 
-async def _save_category(request, conn, config, session, category_id):
+async def _read_form(request: Request, category_id: int | None) -> dict:
     form = await request.form()
     texts = [str(v) for v in form.getlist("kw_text")]
     weights = [str(v) for v in form.getlist("kw_weight")]
-    view = {
+    return {
         "id": category_id,
         **{f: str(form.get(f, "")).strip()
            for f in ("name", "description", "excluded", "arxiv_fields", "threshold")},
         "keywords": [(t, w) for t, w in zip(texts, weights) if t.strip()],
-        "active": "active" in form,
+        "active": "active" in form, "semantic": "semantic" in form,
     }
+
+
+@router.post("/categories/preview")
+async def start_preview(request: Request, conn: Conn, config: Settings, session: CurrentSession):
+    try:
+        category = _parse_form(session.user_id, await _read_form(request, None))
+        job_id = store.enqueue_preview(conn, category)
+    except store.InvalidCategory as e:
+        # 200 karena htmx tidak menampilkan isi respons 4xx.
+        return render(request, "_preview.html", error=str(e))
+    wake_worker(config)
+    return render(request, "_preview.html", job_id=job_id)
+
+
+@router.get("/categories/preview/{job_id}")
+def show_preview(request: Request, job_id: Id, conn: Conn, session: CurrentSession):
+    job = store.get_job(conn, job_id, session.user_id)
+    if job is None:
+        raise HTTPException(404, "Hasil uji tidak ditemukan")
+    if job["status"] in ("queued", "running"):
+        return render(request, "_preview.html", job_id=job_id)
+    if job["error"]:
+        return render(request, "_preview.html", error=job["error"])
+    return render(request, "_preview.html", r=json.loads(job["result"]))
+
+
+async def _save_category(request, conn, config, session, category_id):
+    view = await _read_form(request, category_id)
     try:
         saved_id = store.save_category(conn, _parse_form(session.user_id, view))
     except store.InvalidCategory as e:

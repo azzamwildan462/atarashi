@@ -5,7 +5,7 @@
   <details><summary>{{ p.abstract | truncate(300, false, "…", 0) }}</summary><p>{{ p.abstract }}</p></details>
   {% else %}<p>{{ p.abstract }}</p>{% endif %}
   <ul class="reasons">
-    {% for m in p.matches %}<li><b>{{ m.name }}</b> <span class="score">skor {{ m.score }}</span>{% if m.matched %} cocok: {{ m.matched | join(", ") }}{% endif %}</li>{% endfor %}
+    {% for m in p.matches %}<li><b>{{ m.name }}</b> <span class="score">skor {{ m.score }}</span>{% include "_reason.html" %}</li>{% endfor %}
   </ul>
   <div class="actions">
     <button hx-post="/papers/{{ p.id }}/state" hx-vals='{"saved": "{{ 0 if p.saved else 1 }}"}' hx-target="closest article" hx-swap="outerHTML" aria-pressed="{{ p.saved | lower }}">{{ "Tersimpan" if p.saved else "Simpan" }}</button>

@@ -15,6 +15,9 @@ dependencies = [
   "httpx",
   "defusedxml",
   "tzdata",
+  "numpy",
+  "onnxruntime",
+  "tokenizers<1",
 ]
 
 [project.optional-dependencies]

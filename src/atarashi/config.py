@@ -8,6 +8,7 @@ class Config:
     data_dir: Path
     https: bool = False
     tz: str = "Asia/Jakarta"
+    model_dir: Path = Path("/app/model")
 
     @property
     def db_path(self) -> Path:
@@ -26,5 +27,6 @@ class Config:
         return cls(
             data_dir=Path(os.environ.get("ATARASHI_DATA", "data")),
             https=os.environ.get("ATARASHI_HTTPS") == "1",
+            model_dir=Path(os.environ.get("ATARASHI_MODEL", "/app/model")),
             tz=os.environ.get("ATARASHI_TZ") or "Asia/Jakarta",
         )
