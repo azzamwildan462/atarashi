@@ -240,6 +240,7 @@ Paper yang tidak cocok kategori mana pun dihapus setelah 90 hari. Yang cocok dis
 
 - **Harian:** satu pesan jam 07.00, maksimal 10 paper dengan skor tertinggi, dikelompokkan per kategori, plus "+N lainnya di web".
 - **Langsung:** hanya untuk kategori yang memilihnya, maksimal 5 per hari. Sisanya masuk rangkuman.
+- Notifikasi bisa dinyalakan atau dimatikan per kategori, terpisah dari "Aktif dipantau". Kategori senyap tetap mengumpulkan paper. Saat dinyalakan, hanya paper sejak waktu itu (`notify_since`) yang dikabarkan.
 - Paper yang cocok di beberapa kategori hanya muncul sekali per pesan.
 - Tidak ada paper baru berarti tidak ada pesan.
 - Feedback diberikan lewat web, tidak lewat tombol Telegram. Ini mengubah usulan awal dan menghilangkan satu proses pendengar.

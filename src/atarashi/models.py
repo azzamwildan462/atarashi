@@ -32,6 +32,7 @@ class Category:
     threshold: int = 50
     active: bool = True
     semantic: bool = True  # cari juga paper yang maknanya mirip
+    notify: bool = True    # kabarkan paper baru; tidak memengaruhi pengumpulan
 
 
 @dataclass(frozen=True)

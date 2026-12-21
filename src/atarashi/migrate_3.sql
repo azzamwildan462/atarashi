@@ -1,5 +1,8 @@
 -- Versi 3: pencocokan makna dan uji filter.
 ALTER TABLE categories ADD COLUMN semantic INTEGER NOT NULL DEFAULT 1;
+-- Kosong = notifikasi mati. Jika menyala, hanya paper sejak waktu ini yang dikabarkan.
+ALTER TABLE categories ADD COLUMN notify_since TEXT;
+UPDATE categories SET notify_since = strftime('%Y-%m-%dT%H:%M:%SZ', 'now');
 ALTER TABLE matches ADD COLUMN similarity REAL;
 
 CREATE TABLE embeddings (

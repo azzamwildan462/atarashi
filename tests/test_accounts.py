@@ -184,3 +184,10 @@ def test_preview_job_is_private(client, budi):
     assert "zebrafish" not in budi.get(f"/api/v1/jobs/{job}").text  # isi filter tidak dikirim balik
     assert client.get(f"/api/v1/jobs/{job}").status_code == 404
     assert client.get(f"/categories/preview/{job}").status_code == 404
+
+
+def test_notify_of_others_cannot_be_changed(client, budi, budi_category):
+    assert client.post(f"/categories/{budi_category}/notify", data={"on": "0"}).status_code == 404
+    assert budi.get(f"/api/v1/categories/{budi_category}").json()["notify"] is True
+    r = budi.patch(f"/api/v1/categories/{budi_category}", json={"notify": False})
+    assert r.json()["category"]["notify"] is False

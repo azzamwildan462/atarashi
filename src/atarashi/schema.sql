@@ -44,6 +44,7 @@ CREATE TABLE categories (
   threshold INTEGER NOT NULL,
   active INTEGER NOT NULL,
   semantic INTEGER NOT NULL DEFAULT 1,
+  notify_since TEXT,         -- kosong = notifikasi mati
   UNIQUE (user_id, name)
 );
 CREATE TABLE category_rules (

@@ -145,7 +145,7 @@ def _form_view(c: Category) -> dict:
         "keywords": [(k.text, str(k.weight)) for k in c.keywords],
         "excluded": ", ".join(c.excluded), "arxiv_fields": ", ".join(c.arxiv_fields),
         "threshold": str(c.threshold), "active": c.active,
-        "semantic": c.semantic,
+        "semantic": c.semantic, "notify": c.notify,
     }
 
 
@@ -166,7 +166,7 @@ def _parse_form(user_id: int, view: dict) -> Category:
         ),
         excluded=items(view["excluded"]), arxiv_fields=items(view["arxiv_fields"]),
         threshold=number("threshold", view["threshold"], "Ambang harus angka 0 sampai 100"),
-        active=view["active"], semantic=view["semantic"],
+        active=view["active"], semantic=view["semantic"], notify=view["notify"],
     )
 
 
@@ -204,7 +204,7 @@ async def _read_form(request: Request, category_id: int | None) -> dict:
         **{f: str(form.get(f, "")).strip()
            for f in ("name", "description", "excluded", "arxiv_fields", "threshold")},
         "keywords": [(t, w) for t, w in zip(texts, weights) if t.strip()],
-        "active": "active" in form, "semantic": "semantic" in form,
+        "active": "active" in form, "semantic": "semantic" in form, "notify": "notify" in form,
     }
 
 
@@ -243,6 +243,15 @@ async def _save_category(request, conn, config, session, category_id):
         )
     request_work(conn, config, "refresh_category", saved_id)
     return RedirectResponse(f"/c/{saved_id}", 303)
+
+
+@router.post("/categories/{category_id}/notify")
+def toggle_notify(
+    category_id: Id, conn: Conn, session: CurrentSession, on: Annotated[bool, Form()]
+):
+    _category(conn, session, category_id)
+    store.set_notify(conn, session.user_id, category_id, on)
+    return RedirectResponse(f"/c/{category_id}", 303)
 
 
 @router.post("/categories/{category_id}/delete")

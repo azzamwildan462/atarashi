@@ -27,6 +27,7 @@ class CategoryBody(BaseModel):
     threshold: int = 50
     active: bool = True
     semantic: bool = True
+    notify: bool = True
 
 
 class CategoryPatch(BaseModel):
@@ -38,6 +39,7 @@ class CategoryPatch(BaseModel):
     threshold: int | None = None
     active: bool | None = None
     semantic: bool | None = None
+    notify: bool | None = None
 
 
 class StateBody(BaseModel):

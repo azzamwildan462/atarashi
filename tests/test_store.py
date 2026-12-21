@@ -5,7 +5,7 @@ import pytest
 from atarashi.models import Keyword, MatchResult
 from atarashi.store import (
     delete_category, enqueue, finish_job, get_category, get_job, list_categories,
-    list_papers, next_job, purge_unmatched, save_category, set_match, set_state, upsert_paper,
+    list_papers, next_job, purge_unmatched, save_category, set_match, set_notify, set_state, upsert_paper,
 )
 
 
@@ -145,3 +145,23 @@ def test_unknown_arxiv_field_rejected(conn, category, field, hint):
     with pytest.raises(ValueError, match=field) as e:
         save_category(conn, replace(category, arxiv_fields=(field,)))
     assert e.value.field == "arxiv_fields" and hint in str(e.value)
+
+
+def notify_since(conn, cid):
+    return conn.execute("SELECT notify_since FROM categories WHERE id = ?", (cid,)).fetchone()[0]
+
+
+def test_notifications_start_when_switched_on(conn, category):
+    """Waktu mulai dicatat supaya paper selama senyap tidak terkirim sekaligus nanti."""
+    cid = save_category(conn, replace(category, notify=False))
+    assert get_category(conn, cid).notify is False and notify_since(conn, cid) is None
+    set_notify(conn, 1, cid, True)
+    assert get_category(conn, cid).notify is True and notify_since(conn, cid) >= "2026"
+
+
+def test_editing_keeps_original_notification_start(conn, category):
+    cid = save_category(conn, category)
+    conn.execute("UPDATE categories SET notify_since = '2020-01-01T00:00:00Z'")
+    save_category(conn, replace(category, id=cid, name="Ganti"))
+    set_notify(conn, 1, cid, True)
+    assert notify_since(conn, cid) == "2020-01-01T00:00:00Z"

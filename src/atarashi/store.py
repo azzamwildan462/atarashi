@@ -228,7 +228,7 @@ def _cleaned(c: Category) -> Category:
 
 def save_category(conn, c: Category) -> int:
     c = _cleaned(c)
-    values = (c.name.strip(), c.description, c.threshold, c.active, c.semantic)
+    values = (c.name.strip(), c.description, c.threshold, c.active, c.semantic, c.notify, now_iso())
     try:
         with transaction(conn):
             if c.id is None:
@@ -238,14 +238,14 @@ def save_category(conn, c: Category) -> int:
                 if count >= MAX_CATEGORIES:
                     raise InvalidCategory("name", f"Maksimal {MAX_CATEGORIES} kategori per akun")
                 cid = conn.execute(
-                    "INSERT INTO categories (name, description, threshold, active, semantic, user_id)"
-                    " VALUES (?, ?, ?, ?, ?, ?)", (*values, c.user_id),
+                    "INSERT INTO categories (name, description, threshold, active, semantic,"
+                    " notify_since, user_id) VALUES (?, ?, ?, ?, ?, iif(?, ?, NULL), ?)", (*values, c.user_id),
                 ).lastrowid
             else:
                 cid = c.id
                 conn.execute(
                     "UPDATE categories SET name = ?, description = ?, threshold = ?, active = ?,"
-                    " semantic = ?"
+                    " semantic = ?, notify_since = iif(?, COALESCE(notify_since, ?), NULL)"
                     " WHERE id = ? AND user_id = ?", (*values, cid, c.user_id),
                 )
                 conn.execute("DELETE FROM category_rules WHERE category_id = ?", (cid,))
@@ -281,6 +281,7 @@ def list_categories(
             excluded=tuple(r["value"] for r in values(c["id"], "excluded")),
             arxiv_fields=tuple(r["value"] for r in values(c["id"], "arxiv_field")),
             threshold=c["threshold"], active=bool(c["active"]), semantic=bool(c["semantic"]),
+            notify=c["notify_since"] is not None,
         )
         for c in conn.execute(
             "SELECT c.* FROM categories c JOIN users u ON u.id = c.user_id"
@@ -297,6 +298,14 @@ def get_category(conn, id: int, user_id: int | None = None) -> Category | None:
 
 def delete_category(conn, id: int) -> None:
     conn.execute("DELETE FROM categories WHERE id = ?", (id,))
+
+
+def set_notify(conn, user_id: int, id: int, on: bool) -> None:
+    conn.execute(
+        "UPDATE categories SET notify_since = iif(?, COALESCE(notify_since, ?), NULL)"
+        " WHERE id = ? AND user_id = ?",
+        (on, now_iso(), id, user_id),
+    )
 
 
 def set_match(conn, paper_id: int, category_id: int, m: MatchResult | None) -> None:

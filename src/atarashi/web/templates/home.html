@@ -6,7 +6,7 @@
     <nav aria-label="Kategori">
       <a href="/"{% if not category %} aria-current="page"{% endif %}>Semua <span class="count">{{ total }}</span></a>
       {% for c in categories %}
-      <a href="/c/{{ c.id }}"{% if category and category.id == c.id %} aria-current="page"{% endif %}>{{ c.name }}{% if not c.active %} (jeda){% endif %} <span class="count">{{ unread.get(c.id, 0) }}</span></a>
+      <a href="/c/{{ c.id }}"{% if category and category.id == c.id %} aria-current="page"{% endif %}>{{ c.name }}{% if not c.active %} (jeda){% elif not c.notify %} (senyap){% endif %} <span class="count">{{ unread.get(c.id, 0) }}</span></a>
       {% endfor %}
       <a class="add" href="/categories/new">+ Kategori</a>
     </nav>
@@ -20,7 +20,12 @@
     {% else %}
     <div class="heading">
       <h1>{{ category.name if category else "Semua" }}</h1>
-      {% if category %}<a href="/categories/{{ category.id }}/edit">Ubah kategori</a>{% endif %}
+      {% if category %}
+      <div class="actions">
+        <form method="post" action="/categories/{{ category.id }}/notify"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 0 if category.notify else 1 }}"><button title="{{ "Matikan" if category.notify else "Nyalakan" }} notifikasi kategori ini">{{ "Notifikasi aktif" if category.notify else "Notifikasi mati" }}</button></form>
+        <a class="button" href="/categories/{{ category.id }}/edit">Ubah kategori</a>
+      </div>
+      {% endif %}
     </div>
     <form class="filters" method="get" action="{{ base }}">
       <input type="search" name="q" value="{{ q }}" placeholder="Cari paper" aria-label="Cari paper" maxlength="200">

@@ -231,3 +231,25 @@ def test_semantic_switch_saved(client, conn):
     client.post("/categories/new", data=form(client, semantic="1"))
     client.post("/categories/new", data=form(client, name="Tanpa makna"))
     assert [c.semantic for c in list_categories(conn)] == [True, False]
+
+
+def test_notify_button_toggles_without_stopping_collection(client, conn, add_paper, data_dir):
+    cid = add_paper.category_id
+    add_paper()
+    assert "Notifikasi aktif" in client.get(f"/c/{cid}").text
+    r = client.post(f"/categories/{cid}/notify", data={"on": "0"})
+    assert (r.status_code, r.headers["location"]) == (303, f"/c/{cid}")
+    c = get_category(conn, cid)
+    assert (c.notify, c.active) == (False, True)
+    html = client.get(f"/c/{cid}").text
+    assert "Notifikasi mati" in html and "senyap" in html and "<article" in html
+    assert not (data_dir / "trigger").exists()  # tidak perlu mengambil ulang paper
+    client.post(f"/categories/{cid}/notify", data={"on": "1"})
+    assert get_category(conn, cid).notify is True
+
+
+def test_new_category_can_start_silent(client, conn):
+    client.post("/categories/new", data=form(client))
+    client.post("/categories/new", data=form(client, name="Berisik", notify="1"))
+    assert {c.name: c.notify for c in list_categories(conn)} == {"Baru": False, "Berisik": True}
+    assert re.search(r'name="notify"[^>]*checked', client.get("/categories/new").text)
