@@ -129,10 +129,10 @@ Model hanya andal untuk bahasa Inggris, jadi deskripsi dan kata kunci ditulis da
 
 ### Skor
 - `k` = jumlah bobot kata kunci yang cocok (judul dihitung 2x), dibagi 6, maksimal 1.
-- `s` = kemiripan kosinus paper dengan profil kategori, dipetakan dari 0,2-0,7 ke 0-1.
+- `s` = seberapa menonjol kemiripan paper dibanding paper lain di bidangnya: `clamp((z - 1) / 2, 0, 1)`, dengan `z` jumlah simpangan baku di atas rata-rata.
 - `skor = 100 x (1 - (1-k)(1-s))`
 
-Dengan rumus ini, kata kunci kuat atau makna yang sangat mirip masing-masing bisa meloloskan paper. Angka 6, rentang 0,2-0,7, dan ambang 50 adalah nilai awal yang dikalibrasi di Fase 2.
+Dengan rumus ini, kata kunci kuat atau makna yang sangat mirip masing-masing bisa meloloskan paper. Rumus `s` diganti pada Fase 2 karena rentang kosinus tetap tidak berlaku antar-topik; datanya ada di plan Fase 2.
 
 Profil kategori adalah rata-rata embedding deskripsi dan kata kuncinya. UI selalu menampilkan alasan lolos, misalnya "kata kunci: motion planning; makna: 0,61".
 
