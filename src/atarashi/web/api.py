@@ -133,7 +133,7 @@ def papers(
     conn: Conn,
     session: CurrentSession,
     category: int | None = Query(None, ge=1, le=2**63 - 1),
-    state: Literal["all", "unread", "saved"] = "all",
+    state: Literal["all", "unread", "read", "saved"] = "all",
     q: str = Query("", max_length=200),
     cursor: str | None = None,
 ):

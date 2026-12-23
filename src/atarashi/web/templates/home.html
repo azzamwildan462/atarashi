@@ -28,17 +28,28 @@
       {% if category.notify and not telegram_linked %}<p class="meta">Notifikasi belum terkirim ke mana pun. <a href="/settings#telegram">Hubungkan Telegram</a></p>{% endif %}
       {% endif %}
     </div>
+    <nav class="tabs" aria-label="Tampilkan">
+      {% for value, label in [("unread", "Belum dibaca"), ("read", "Sudah dibaca"), ("saved", "Tersimpan"), ("all", "Semua")] %}<a href="{{ link(state=value, page=1) }}"{% if state == value %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+    </nav>
     <form class="filters" method="get" action="{{ base }}">
+      <input type="hidden" name="state" value="{{ state }}">
       <input type="search" name="q" value="{{ q }}" placeholder="Cari paper" aria-label="Cari paper" maxlength="200">
-      <select name="state" aria-label="Status">
-        {% for value, label in [("unread", "Belum dibaca"), ("all", "Semua"), ("saved", "Tersimpan")] %}<option value="{{ value }}"{% if state == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      <select name="per" aria-label="Per halaman">
+        {% for n in per_page %}<option value="{{ n }}"{% if per == n %} selected{% endif %}>{{ n }} per halaman</option>{% endfor %}
       </select>
       <button>Terapkan</button>
     </form>
     {% if papers %}
-    <form method="post" action="/read-all"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="category_id" value="{{ category.id if category else '' }}"><input type="hidden" name="state" value="{{ state }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="up_to" value="{{ up_to }}"><button class="plain">{{ "Tandai semua hasil pencarian dibaca" if q else "Tandai semua dibaca" }}</button></form>
-    {% include "_papers.html" %}
+    {% if state != "read" %}<form method="post" action="/read-all"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="category_id" value="{{ category.id if category else '' }}"><input type="hidden" name="state" value="{{ state }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="up_to" value="{{ up_to }}"><button class="plain">{{ "Tandai semua hasil pencarian dibaca" if q else "Tandai semua dibaca" }}</button></form>{% endif %}
+    {% for p in papers %}{% include "_card.html" %}{% endfor %}
     {% else %}<p class="empty">Tidak ada paper di sini.</p>{% endif %}
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Halaman">
+      {% if page > 1 %}<a class="button" href="{{ link(page=page - 1) }}" rel="prev">‹ Sebelumnya</a>{% else %}<span></span>{% endif %}
+      <span>Halaman {{ page }} dari {{ pages }} · {{ found }} paper</span>
+      {% if page < pages %}<a class="button" href="{{ link(page=page + 1) }}" rel="next">Berikutnya ›</a>{% else %}<span></span>{% endif %}
+    </nav>
+    {% endif %}
     {% endif %}
   </main>
 </div>

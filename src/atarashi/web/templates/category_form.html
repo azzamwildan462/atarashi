@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ "Ubah kategori" if c.id else "Kategori baru" }} - Atarashi{% endblock %}
 {% macro row(text="", weight="3") %}
-<div class="kw"><input name="kw_text" value="{{ text }}" placeholder="motion planning" aria-label="Kata kunci" maxlength="100"><input name="kw_weight" value="{{ weight }}" type="number" min="1" max="5" aria-label="Bobot"></div>
+<div class="kw"><input name="kw_text" value="{{ text }}" placeholder="motion planning" aria-label="Kata kunci" maxlength="100"><input name="kw_weight" value="{{ weight }}" type="number" min="1" max="5" aria-label="Bobot"><button type="button" data-remove-keyword aria-label="Hapus kata kunci">×</button></div>
 {% endmacro %}
 {% macro origin(field, kind, label, placeholder, chosen) %}
 <div class="origin" data-field="{{ field }}">

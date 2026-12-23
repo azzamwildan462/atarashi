@@ -119,7 +119,7 @@ def notify(conn, telegram: Telegram, now: datetime, tz: str) -> None:
 
 def _notify_user(conn, telegram, link, now: datetime, local: datetime) -> None:
     user_id = link["user_id"]
-    _alert_sources(conn, telegram, user_id)
+    _alert_sources(conn, telegram, user_id, now)
 
     midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
     used = conn.execute(
@@ -188,9 +188,9 @@ def _digest(papers: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
-def _alert_sources(conn, telegram, user_id: int) -> None:
+def _alert_sources(conn, telegram, user_id: int, now: datetime) -> None:
     told = {r[0] for r in conn.execute("SELECT query FROM source_alerts WHERE user_id = ?", (user_id,))}
-    failing = [q for q in store.stale_queries(conn, user_id) if q not in told]
+    failing = [q for q in store.stale_queries(conn, user_id, now) if q not in told]
     if not failing:
         return
     send(conn, telegram, user_id,

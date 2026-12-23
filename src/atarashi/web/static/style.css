@@ -52,7 +52,6 @@ button:hover, .button:hover { border-color: var(--accent); }
 .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .plain { background: none; border: 0; padding: .3rem 0; color: var(--accent); }
 .danger, .bad { color: var(--bad); }
-.more { width: 100%; justify-content: center; }
 input, select, textarea { width: 100%; }
 
 .narrow { max-width: 22rem; margin: 12vh auto; padding: 1rem; }
@@ -69,7 +68,14 @@ label.check { display: flex; align-items: center; gap: .5rem; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; padding: .8rem; min-width: 0; }
 fieldset.invalid, [aria-invalid=true] { border-color: var(--bad); }
 legend { font-weight: 600; }
-.kw { display: grid; grid-template-columns: 1fr 4.5rem; gap: .5rem; margin-bottom: .5rem; }
+.kw { display: grid; grid-template-columns: 1fr 4.5rem 2.5rem; gap: .5rem; margin-bottom: .5rem; }
+.kw button { justify-content: center; padding: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: 1rem; }
+.tabs a { padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; color: inherit; }
+.tabs a[aria-current] { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.pager { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .5rem; margin: 1rem 0; }
+.pager > :last-child { justify-self: end; }
+.pager > span:nth-child(2) { color: var(--muted); font-size: .9rem; text-align: center; }
 .error, .notice { border: 1px solid currentColor; border-radius: 6px; padding: .6rem .8rem; }
 .error { color: var(--bad); }
 .notice { margin: 0 0 1rem; }

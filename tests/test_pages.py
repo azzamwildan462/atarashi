@@ -126,12 +126,35 @@ def test_mark_all_read(client, conn, add_paper):
     assert list_papers(conn, 1, state="unread")[0] == []
 
 
-def test_load_more_returns_fragment(client, add_paper):
-    for i in range(31):
+def test_home_shows_ten_per_page_with_page_links(client, add_paper):
+    for i in range(12):
         add_paper(arxiv_id=f"2612.1{i:04d}")
-    link = re.search(r'hx-get="([^"]*cursor[^"]*)"', client.get("/").text).group(1)
-    r = client.get(link.replace("&amp;", "&"), headers={"HX-Request": "true"})
-    assert r.text.count("<article") == 1 and "<html" not in r.text
+    first = client.get("/").text
+    assert first.count("<article") == 10 and "Halaman 1 dari 2" in first
+    assert 'href="/?state=unread&amp;q=&amp;per=10&amp;page=2"' in first
+    assert client.get("/?page=2").text.count("<article") == 2
+    assert client.get("/?per=5&page=3").text.count("<article") == 2
+
+
+@pytest.mark.parametrize("query", ["per=7", "per=0", "page=0"])
+def test_bad_page_size_rejected(client, query):
+    assert client.get(f"/?{query}").status_code == 422
+
+
+def test_read_tab_lists_read_papers(client, conn, add_paper):
+    read = add_paper(title="Sudah kubaca")
+    add_paper(arxiv_id="2612.00002", title="Belum kubaca")
+    set_state(conn, 1, read, read=True)
+    html = client.get("/?state=read").text
+    assert "Sudah kubaca" in html and "Belum kubaca" not in html
+    assert 'aria-current="true">Sudah dibaca' in html
+
+
+def test_keyword_rows_can_be_removed(client, conn, category):
+    cid = save_category(conn, category)
+    html = client.get(f"/categories/{cid}/edit").text
+    rows = re.findall(r'<div class="kw">.*?</div>', html, re.S)
+    assert rows and all("data-remove-keyword" in row for row in rows)
 
 
 def test_stale_source_warning(client, conn, add_paper):

@@ -13,7 +13,9 @@ from ..keyfile import read_key
 from .deps import COOKIE, Conn, CurrentSession, Id, Settings, rate_paper, require_csrf, request_work, wake_worker
 from .templating import render
 
-State = Literal["all", "unread", "saved"]
+State = Literal["all", "unread", "read", "saved"]
+PER_PAGE = (5, 10, 20, 50)
+Page = Annotated[int, Query(ge=1, le=100_000)]
 
 public = APIRouter(include_in_schema=False)
 router = APIRouter(include_in_schema=False, dependencies=[Depends(require_csrf)])
@@ -61,35 +63,38 @@ def logout(conn: Conn, session: CurrentSession):
 @router.get("/")
 def home(
     request: Request, conn: Conn, session: CurrentSession,
-    state: State = "unread", q: str = Query("", max_length=200), cursor: str | None = None,
+    state: State = "unread", q: str = Query("", max_length=200), page: Page = 1, per: int = 10,
 ):
-    return _paper_list(request, conn, session, None, state, q, cursor)
+    return _paper_list(request, conn, session, None, state, q, page, per)
 
 
 @router.get("/c/{category_id}")
 def category_page(
     request: Request, category_id: Id, conn: Conn, session: CurrentSession,
-    state: State = "unread", q: str = Query("", max_length=200), cursor: str | None = None,
+    state: State = "unread", q: str = Query("", max_length=200), page: Page = 1, per: int = 10,
 ):
-    return _paper_list(request, conn, session, _category(conn, session, category_id), state, q, cursor)
+    return _paper_list(request, conn, session, _category(conn, session, category_id), state, q, page, per)
 
 
-def _paper_list(request, conn, session, category, state, q, cursor):
+def _paper_list(request, conn, session, category, state, q, page, per):
+    if per not in PER_PAGE:
+        raise HTTPException(422, f"Jumlah per halaman harus salah satu dari {', '.join(map(str, PER_PAGE))}")
     try:
-        papers, next_cursor = store.list_papers(
-            conn, session.user_id, category.id if category else None, state, q, cursor
+        papers, found = store.page_papers(
+            conn, session.user_id, category.id if category else None, state, q, page, per
         )
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     base = f"/c/{category.id}" if category else "/"
-    more = None
-    if next_cursor:
-        more = f"{base}?{urlencode({'state': state, 'q': q, 'cursor': next_cursor})}"
-    if cursor and "HX-Request" in request.headers:
-        return render(request, "_papers.html", papers=papers, more=more)
+    pages = max(1, -(-found // per))
+
+    def link(**changes):
+        return f"{base}?{urlencode({'state': state, 'q': q, 'per': per, 'page': page} | changes)}"
+
     total, unread = store.unread_counts(conn, session.user_id)
     return render(
-        request, "home.html", papers=papers, more=more, base=base,
+        request, "home.html", papers=papers, base=base, link=link, page=page, pages=pages, per=per,
+        per_page=PER_PAGE, found=found,
         category=category, categories=store.list_categories(conn, session.user_id), total=total, unread=unread,
         state=state, q=q, status=store.status(conn, session.user_id), up_to=store.newest_paper_id(conn),
         telegram_linked=notifier.get_link(conn, session.user_id)["chat_id"] is not None,

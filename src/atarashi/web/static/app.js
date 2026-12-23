@@ -8,6 +8,19 @@ document.addEventListener("click", (event) => {
   row.querySelector("[name=kw_text]").focus();
 });
 
+// Baris terakhir hanya dikosongkan: "+ Kata kunci" menyalin baris itu.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-keyword]");
+  if (!button) return;
+  const row = button.closest(".kw");
+  if (row.parentElement.children.length > 1) {
+    row.remove();
+  } else {
+    row.querySelector("[name=kw_text]").value = "";
+    row.querySelector("[name=kw_weight]").value = "3";
+  }
+});
+
 document.addEventListener("submit", (event) => {
   const question = event.target.dataset.confirm;
   if (question && !confirm(question)) event.preventDefault();

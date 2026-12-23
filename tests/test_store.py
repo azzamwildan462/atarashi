@@ -5,7 +5,7 @@ import pytest
 from atarashi.models import Keyword, MatchResult
 from atarashi.store import (
     delete_category, enqueue, finish_job, get_category, get_job, list_categories,
-    list_papers, next_job, purge_unmatched, save_category, set_match, set_notify, set_state, upsert_paper,
+    list_papers, next_job, page_papers, purge_unmatched, save_category, set_match, set_notify, set_state, upsert_paper,
 )
 
 
@@ -62,6 +62,23 @@ def test_paging_has_no_gap_or_repeat(conn, make_papers):
         if cur is None:
             break
     assert len(seen) == len(set(seen)) == 65
+
+
+def test_numbered_pages_cover_everything_once(conn, make_papers):
+    make_papers(12, same_published=True)
+    pages = [page_papers(conn, 1, page=n, per=5) for n in (1, 2, 3, 4)]
+    assert [total for _, total in pages] == [12] * 4
+    ids = [r["id"] for rows, _ in pages for r in rows]
+    assert [len(rows) for rows, _ in pages] == [5, 5, 2, 0]
+    assert len(set(ids)) == 12
+
+
+def test_read_filter_shows_only_read(conn, make_papers):
+    first, second = make_papers(2)
+    set_state(conn, 1, first, read=True)
+    assert [r["id"] for r in list_papers(conn, 1, state="read")[0]] == [first]
+    assert page_papers(conn, 1, state="read")[1] == 1
+    assert second
 
 
 def test_bad_cursor_is_value_error(conn):

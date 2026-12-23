@@ -203,6 +203,8 @@ def _paper_filter(user_id: int, category_id, state: str, q: str) -> tuple[str, l
         args += own_args
     if state == "unread":
         where.append("COALESCE(s.read, 0) = 0")
+    elif state == "read":
+        where.append("s.read = 1")
     elif state == "saved":
         where.append("s.saved = 1")
     elif state != "all":
@@ -244,6 +246,20 @@ def list_papers(
     more, rows = len(rows) > limit, rows[:limit]
     next_cursor = f"{rows[-1]['published']}|{rows[-1]['id']}" if more else None
     return _paper_dicts(conn, user_id, rows), next_cursor
+
+
+def page_papers(
+    conn, user_id: int, category_id: int | None = None, state: str = "all", q: str = "",
+    page: int = 1, per: int = 10,
+) -> tuple[list[dict], int]:
+    """Satu halaman bernomor untuk web, dan jumlah seluruh paper yang cocok dengan filternya."""
+    source, args = _paper_filter(user_id, category_id, state, q)
+    total = conn.execute(f"SELECT count(*) {source}", args).fetchone()[0]
+    rows = conn.execute(
+        f"SELECT {_STATE_COLUMNS} {source} ORDER BY p.published DESC, p.id DESC LIMIT ? OFFSET ?",
+        (*args, per, (page - 1) * per),
+    ).fetchall()
+    return _paper_dicts(conn, user_id, rows), total
 
 
 def _paper_dicts(conn, user_id: int, rows) -> list[dict]:
@@ -649,8 +665,8 @@ def save_profile(conn, category_id: int, p: dict) -> None:
     )
 
 
-def _stale(source: dict) -> bool:
-    cutoff = iso(datetime.now(UTC) - timedelta(hours=24))
+def _stale(source: dict, now: datetime | None = None) -> bool:
+    cutoff = iso((now or datetime.now(UTC)) - timedelta(hours=24))
     return (source["last_success"] or source["failing_since"]) < cutoff
 
 
@@ -682,11 +698,11 @@ def status(conn, user_id: int) -> dict:
     }
 
 
-def stale_queries(conn, user_id: int) -> list[str]:
+def stale_queries(conn, user_id: int, now: datetime | None = None) -> list[str]:
     """Kueri bermasalah milik kategori akun ini yang notifikasinya menyala."""
     wanted = [c for c in list_categories(conn, user_id, active_only=True) if c.notify]
     queries = set(build_queries(wanted))
-    return [s["query"] for s in source_states(conn) if s["query"] in queries and _stale(s)]
+    return [s["query"] for s in source_states(conn) if s["query"] in queries and _stale(s, now)]
 
 
 def stale_source_count(conn) -> int:
