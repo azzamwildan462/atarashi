@@ -103,3 +103,20 @@ def test_version_4_papers_survive_rebuild(tmp_path):
     assert conn.execute("SELECT count(*) FROM embeddings").fetchone()[0] == 0  # trigger ikut dibuat ulang
     conn.execute("DELETE FROM papers")
     assert conn.execute("SELECT count(*) FROM matches").fetchone()[0] == 0
+
+
+def test_old_database_backed_up_before_migration(tmp_path):
+    path = tmp_path / "atarashi.db"
+    old = sqlite3.connect(path)
+    old.executescript(V4 + "\nPRAGMA user_version = 4;")
+    old.close()
+    connect(path).close()
+    [copy] = (tmp_path / "backup").glob("atarashi-*-sebelum-v5.db")
+    assert sqlite3.connect(copy).execute("PRAGMA user_version").fetchone()[0] == 4
+    connect(path).close()
+    assert len(list((tmp_path / "backup").glob("*.db"))) == 1  # versi terbaru tidak dibackup lagi
+
+
+def test_new_database_needs_no_backup(tmp_path):
+    connect(tmp_path / "atarashi.db").close()
+    assert not (tmp_path / "backup").exists()

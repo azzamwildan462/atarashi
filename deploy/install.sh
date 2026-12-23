@@ -31,6 +31,10 @@ systemctl daemon-reload
 if ! docker compose run --rm -T web has-superadmin </dev/null; then
   docker compose run --rm web create-superadmin
 fi
-docker compose up -d web
+if [[ ${image:-} == */* ]]; then
+  docker compose up -d web watchtower   # update otomatis dari Docker Hub
+else
+  docker compose up -d web
+fi
 systemctl enable --now atarashi-worker.timer atarashi-worker.path
 echo "Selesai. Buka http://<alamat PC ini>:$(sed -n 's/^ATARASHI_PORT=//p' .env)"

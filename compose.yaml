@@ -23,6 +23,9 @@ services:
     restart: unless-stopped
     ports: ["${ATARASHI_BIND:-0.0.0.0}:${ATARASHI_PORT:-8080}:8080"]
     mem_limit: 150m
+    labels:
+      # Hanya Watchtower milik Atarashi (scope yang sama) yang memperbarui container ini.
+      com.centurylinklabs.watchtower.scope: atarashi
     healthcheck:
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
       interval: 2m
@@ -35,3 +38,23 @@ services:
     profiles: [worker]
     mem_limit: 400m
     cpu_shares: 256
+
+  # Cek Docker Hub tiap 5 menit; jika `latest` berubah, image ditarik dan web dibuat ulang.
+  # Worker ikut memakai image baru pada jalan berikutnya. Database dibackup otomatis
+  # sebelum versi baru mengubah strukturnya. Hanya dipasang jika image dari Docker Hub.
+  watchtower:
+    # containrrr/watchtower sudah diarsipkan; ini fork yang masih dirawat.
+    image: nickfedor/watchtower
+    profiles: [autoupdate]
+    restart: unless-stopped
+    mem_limit: 50m
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    labels:
+      com.centurylinklabs.watchtower.scope: atarashi
+    environment:
+      WATCHTOWER_SCOPE: atarashi
+      WATCHTOWER_POLL_INTERVAL: "300"
+      WATCHTOWER_CLEANUP: "true"
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "3"}

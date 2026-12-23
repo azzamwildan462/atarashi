@@ -67,27 +67,41 @@ Repo yang baru dibuat otomatis oleh unggahan pertama biasanya publik. Image tida
 
 ## Update dan rollback
 
-Di PC tujuan: `deploy/update.sh`. Database disalin ke `data/backup/` sebelum versi baru diambil.
-(Jika memakai cara tanpa Docker Hub, jalankan lagi `deploy/ship.sh`.)
+Update berjalan sendiri: push ke cabang utama → GitHub Actions menguji dan mengunggah `latest`
+ke Docker Hub → Watchtower di PC tujuan mengeceknya tiap 5 menit, menarik image baru, lalu membuat
+ulang container web. Worker ikut memakai versi baru pada jalan berikutnya. Watchtower ini memakai
+scope `atarashi`, jadi tidak menyentuh container lain dan tidak bentrok dengan Watchtower lain di PC
+yang sama. Ia hanya dipasang jika image dari Docker Hub.
+
+Sebelum versi baru mengubah struktur database, salinannya dibuat di
+`data/backup/atarashi-<waktu>-sebelum-v<versi>.db`.
+
+Ingin update sekarang tanpa menunggu: `deploy/update.sh`. Jika memakai cara tanpa Docker Hub,
+jalankan lagi `deploy/ship.sh`. Jika image di Docker Hub privat, Watchtower butuh login: tambahkan
+`/root/.docker/config.json:/config.json:ro` ke `volumes` layanan `watchtower` setelah `sudo docker login`.
 
 Versi satu password yang diperbarui ke versi ini berubah menjadi akun superadmin bernama `admin` dengan password lama.
 
-Rollback, di PC tujuan. Jika update mengubah struktur database, versi lama menolak membukanya,
-jadi pulihkan juga backup-nya. Perubahan setelah backup itu akan hilang.
+Rollback ke versi tertentu, di PC tujuan. Tag `sha-xxxxxxx` ada di Docker Hub untuk tiap push.
+Watchtower dihentikan dulu supaya tidak langsung menaikkan versinya lagi. Jika update mengubah
+struktur database, versi lama menolak membukanya, jadi pulihkan juga backup `sebelum-v...`-nya.
+Perubahan setelah backup itu akan hilang.
 
 ```bash
+docker compose stop watchtower
 sudo systemctl stop atarashi-worker.timer atarashi-worker.path atarashi-worker.service
 docker compose stop web
-sed -i 's|^ATARASHI_IMAGE=.*|ATARASHI_IMAGE=atarashi:previous|' .env
+sed -i 's|^ATARASHI_IMAGE=.*|ATARASHI_IMAGE=namamu/atarashi:sha-xxxxxxx|' .env
 mkdir -p data/diganti && mv data/atarashi.db* data/diganti/   # lewati dua baris ini jika
 cp data/backup/atarashi-<waktu>.db data/atarashi.db           # struktur database tidak berubah
 docker compose up -d web
 sudo systemctl start atarashi-worker.timer atarashi-worker.path
 ```
 
-Untuk kembali mengikuti rilis baru, isi lagi `ATARASHI_IMAGE` dengan nama image Docker Hub.
+Untuk kembali mengikuti rilis baru, isi lagi `ATARASHI_IMAGE=namamu/atarashi:latest` lalu
+`docker compose up -d web watchtower`.
 
-Jika file `deploy/atarashi-worker.*` berubah, jalankan lagi `sudo deploy/install.sh` setelah update.
+Jika file `deploy/atarashi-worker.*` atau `compose.yaml` berubah, jalankan lagi `sudo deploy/install.sh`.
 
 ## Perintah berguna di PC tujuan
 

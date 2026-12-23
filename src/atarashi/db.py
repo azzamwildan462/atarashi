@@ -1,6 +1,6 @@
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 
@@ -16,7 +16,7 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA cache_size = -4000")
     # Migrasi membangun ulang tabel, jadi foreign key baru diaktifkan sesudahnya.
     conn.execute("PRAGMA foreign_keys = OFF")
-    _migrate(conn)
+    _migrate(conn, path)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
@@ -36,7 +36,7 @@ def transaction(conn: sqlite3.Connection):
     conn.execute("COMMIT")
 
 
-def _migrate(conn: sqlite3.Connection) -> None:
+def _migrate(conn: sqlite3.Connection, path: Path) -> None:
     if _version(conn) == SCHEMA_VERSION:
         return
     # Web dan worker bisa mulai bersamaan, jadi versi dicek ulang setelah lock didapat.
@@ -46,6 +46,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
             raise RuntimeError(f"Database versi {version} lebih baru daripada program ini")
         scripts = ["schema.sql"]
         if version > 0:
+            # Update otomatis (Watchtower) tidak menunggu siapa pun, jadi salinan dibuat di sini.
+            label = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-sebelum-v{SCHEMA_VERSION}"
+            backup(path, path.parent / "backup", label)
             scripts = [f"migrate_{v}.sql" for v in range(version + 1, SCHEMA_VERSION + 1)]
         for script in scripts:
             for statement in _statements(files("atarashi").joinpath(script).read_text()):
